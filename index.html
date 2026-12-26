@@ -80,6 +80,37 @@
   .seat.comp { border-color: #6b3030; }
   .seat.comp span::after { content: " · compromised"; color: var(--bad); }
   .scroll { overflow-x: auto; }
+
+  .game { padding: 14px 20px 0; }
+  .game .panel { margin-top: 14px; }
+  .game .panel:first-child { margin-top: 0; }
+  .gamegrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .gamegrid { grid-template-columns: 1fr; } }
+  .loop { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0; margin: 10px 0; }
+  @media (max-width: 720px) { .loop { grid-template-columns: 1fr 1fr; } }
+  .loop li { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; color: var(--muted); }
+  .loop li b { display: block; color: var(--text); font-weight: 600; }
+  .loop li.done { border-color: #2f6b4f; }
+  .loop li.done b { color: var(--ok); }
+  .loop li.now { border-color: var(--gold); }
+  .joinrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  input[type=text], textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .instr { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: var(--panel2); }
+  .instr h4 { margin: 0 0 4px; font-size: 13px; color: var(--gold); font-weight: 600; }
+  .instr .cur { margin: 0; }
+  .instr .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .instr .hist { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+  .instr .edit { margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chips label { border: 1px solid var(--line); border-radius: 14px; padding: 3px 8px; background: var(--bg); font-size: 12px; display: flex; gap: 5px; align-items: center; cursor: pointer; }
+  .field { margin: 8px 0; }
+  .field > span { display: block; margin-bottom: 3px; }
+  .ailist { margin: 6px 0 0; padding: 0; list-style: none; }
+  .ailist li { border-top: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
+  .delta-good { color: var(--ok); }
+  .delta-bad { color: var(--bad); }
+  .pill { display: inline-block; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; color: var(--muted); margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -88,6 +119,52 @@
   <p>An interactive model of Nine Fields participatory democracy. People live in a small voluntary world. Abuse attempts arise, and the nested councils, daily journals, the collective oversight AI, the Council of One veto and exit, appeals, recall, and deadlock rules respond. Change any setting while it runs.</p>
 </header>
 <div class="note">Everything on this page is a <b>model output under stated assumptions</b>. It is not evidence about real people or real institutions, and it does not prove that abuse can be removed. Residual harm is shown as the model produces it and is never forced to zero. Settings marked <span class="src">source</span> follow the shared conversation. Settings marked <span class="chosen">chosen default</span> fill a gap the source left open, and you can change them.</div>
+
+
+<section class="game" id="game" aria-label="Council of One game">
+  <div class="panel" id="joinPanel">
+    <h2>Create a better future</h2>
+    <p class="muted" style="margin:0">This is a game built on the simulation below. Everyone who joins becomes a member of the Council of One. Members study the instructions, propose changes, and build a personal AI. Then the members test the system and see whether harm and residual abuse went down.</p>
+    <ol class="loop" id="loop">
+      <li id="loop1"><b>1. Join</b>Become a Council of One member.</li>
+      <li id="loop2"><b>2. Contribute</b>Propose an instruction change or create your AI.</li>
+      <li id="loop3"><b>3. Test</b>Run the system with the members' input.</li>
+      <li id="loop4"><b>4. See the result</b>Compare before and after.</li>
+    </ol>
+    <div class="stats" id="gameScore"></div>
+    <div id="joinBox"></div>
+    <p class="muted" id="shareNote" style="margin:8px 0 0">Checking whether contributions can be shared…</p>
+  </div>
+
+  <div class="gamegrid">
+    <div class="panel" id="instructionsPanel">
+      <h2>Instructions of the model</h2>
+      <p class="muted" style="margin:0 0 6px">These are the written rules the world runs by. A Council of One member can propose new wording. The latest proposal for an instruction becomes the current text, and every proposal is recorded with the member who made it. If the wording sets a rule the simulation uses, such as a number of days, a percentage, or who decides, the system runs with that rule.</p>
+      <div id="instructions"></div>
+    </div>
+
+    <div class="panel" id="aiPanel">
+      <h2>Study for the Council of One: create your AI</h2>
+      <p class="muted" style="margin:0 0 6px">Each member can build a personal local AI. You decide what it watches for, what you consider harm, what it puts first, and how readily it flags an issue. A local AI that is shared joins the collective oversight AI, which is assembled from members' local AIs.</p>
+      <div id="aiForm"></div>
+      <h3>Local AIs in the collective</h3>
+      <p class="muted" id="aiSummary" style="margin:0"></p>
+      <ul class="ailist" id="aiList"></ul>
+    </div>
+  </div>
+
+  <div class="panel" id="testPanel">
+    <h2>Test the system after the members' input</h2>
+    <p class="muted" style="margin:0 0 6px">The test runs the same world twice, from the same seed, for 200 days, three times each. <b>Before</b> uses the settings on this page without any member input. <b>After</b> adds the members' instruction changes and their shared local AIs. Lower residual harm means a better result. These are model outputs under the stated assumptions, not proof.</p>
+    <div class="controls" style="margin-top:0">
+      <button id="runTest" class="primary">Test the system</button>
+      <span class="muted" id="testNote">No test run yet.</span>
+    </div>
+    <div id="testResult"></div>
+    <h3>Recent tests</h3>
+    <div class="scroll"><table id="testHistory"><thead><tr><th>Run by</th><th>Members</th><th>Instruction changes</th><th>Local AIs</th><th class="num">Residual before</th><th class="num">Residual after</th><th class="num">Future score</th></tr></thead><tbody><tr><td colspan="7" class="muted">No tests recorded yet.</td></tr></tbody></table></div>
+  </div>
+</section>
 
 <main>
   <div>
@@ -418,7 +495,27 @@
     var share = minor / contrib.length;
     var base = settings.participation * (0.35 + 0.65 * settings.alignment);
     var bias = 1 - 1.6 * share;
-    return settings.sAI * base * bias;
+    return settings.sAI * base * bias * memberAIBoost();
+  }
+
+  // Local AIs created by Council of One members. Filled by the game layer below.
+  var memberAIsActive = [];
+  function memberAIBoost() {
+    if (!memberAIsActive.length) return 1;
+    var q = 0;
+    memberAIsActive.forEach(function (a) { q += aiQuality(a); });
+    return 1 + Math.min(0.6, q);
+  }
+  function aiQuality(a) {
+    var style = a.flag_style === "sensitive" ? 1.15 : a.flag_style === "careful" ? 0.8 : 1;
+    var cover = (a.watches || []).length / VKEYS.length;
+    return (0.03 + 0.09 * cover) * (0.4 + 0.6 * (a.sensitivity == null ? 60 : a.sensitivity) / 100) * style;
+  }
+  function memberWatchFactor(vector) {
+    if (!memberAIsActive.length) return 1;
+    var watchers = memberAIsActive.filter(function (a) { return (a.watches || []).indexOf(vector) >= 0; }).length;
+    var frac = watchers / memberAIsActive.length;
+    return 0.9 + 0.35 * frac;
   }
 
   function startCase(w, vector, forced) {
@@ -484,9 +581,10 @@
       if (!settings.ai) { c.steps.push("Collective oversight AI is off."); return; }
       if (cs <= 0) { c.steps.push("The collective AI signal is biased by the minority" + (cs < 0 ? " and works against detection." : ".")); c.aiSignal = cs; return; }
       if (blind) { c.steps.push("The collective AI, built from participants' local AIs, shares the blind spot."); return; }
-      var pa = detectChance(w, c, cs, 0.5 + 0.5 * (settings.journals ? target.journal : 0.3));
-      if (w.rng() < pa) stopCase(w, c, "Collective oversight AI", "flagged the attempt from local AI summaries");
-      else c.steps.push("The collective AI did not raise a flag (signal strength " + cs.toFixed(2) + ").");
+      var watch = memberWatchFactor(c.vector);
+      var pa = detectChance(w, c, cs * watch, 0.5 + 0.5 * (settings.journals ? target.journal : 0.3));
+      if (w.rng() < pa) stopCase(w, c, "Collective oversight AI", "flagged the attempt from local AI summaries" + (memberAIsActive.length ? ", including " + memberAIsActive.length + " local AI" + (memberAIsActive.length === 1 ? "" : "s") + " created by Council of One members" : ""));
+      else c.steps.push("The collective AI did not raise a flag (signal strength " + cs.toFixed(2) + (memberAIsActive.length ? ", member watch factor " + watch.toFixed(2) : "") + ").");
       return;
     }
     if (c.stage === 3) {
@@ -1102,6 +1200,423 @@
   $("log").addEventListener("click", function (e) { var el = e.target.closest(".ev"); if (el && el.dataset.id) showDetail(+el.dataset.id); });
 
   reset();
+
+  // ---------- Council of One game ----------
+  var API = (location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.protocol === "file:") ? "http://localhost:8787" : "https://nine-fields-contributions.onrender.com";
+  var LS_ME = "nf_member", LS_LOCAL = "nf_local_contrib";
+  var me = null;
+  var sharedMode = false;
+  var shared = { members: [], proposals: [], ais: [], tests: [] };
+  var manualSettings = Object.assign({}, settings);
+  var contributed = false, tested = false, sawResult = false;
+  var lastTest = null;
+
+  var INSTRUCTIONS = [
+    { id: "voluntary", title: "Voluntary participation", text: "Participation is voluntary. A person who does not take part is outside the system's reach, and an attempt against them is logged as outside reach." },
+    { id: "councilone", title: "Council of One", text: "The Council of One is every participant, and each participant is a self-ruler. Only the Council of Nine rotates." },
+    { id: "rotation", title: "Rotation", text: "The Council of Nine rotates every 30 days. No other council rotates." },
+    { id: "agreement", title: "Agreement", text: "The Council of Nine adopts a rule only when 9 of 9 seats agree." },
+    { id: "deadlock", title: "Deadlock", text: "If the Council of Nine cannot agree within 7 days, the Council of One decides the proposal by majority." },
+    { id: "recall", title: "Recall", text: "A recall succeeds when at least 20% of participating Council of One members sign within 5 days. Higher councils cannot block it." },
+    { id: "appeal", title: "Appeals", text: "A harmed person can appeal within 3 days. Appeals end at the Council of One, and higher councils cannot close them." },
+    { id: "veto", title: "Veto and exit", text: "The Council of One veto and the right to exit stay open. Higher councils cannot close them." },
+    { id: "collective", title: "Collective AI", text: "The collective oversight AI is assembled from participants' own local AIs. It is not appointed by a higher council." },
+    { id: "separation", title: "Separation of powers", text: "The Council of Nine writes the rules. Councils 7 and 8, with the collective AI, apply them." }
+  ];
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function loadJSON(k, fallback) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
+  function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function newId() { return "m" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
+  function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+  function parseRules(id, text) {
+    var t = String(text || "");
+    var out = [];
+    var m;
+    if (id === "rotation") {
+      m = t.match(/(\d+)\s*days?/i);
+      if (m) out.push({ key: "rotationLen", value: clamp(+m[1], 5, 120) });
+    } else if (id === "agreement") {
+      if (/unanimous/i.test(t)) out.push({ key: "agree", value: 9 });
+      m = t.match(/(\d+)\s*of\s*9/i);
+      if (m) out.push({ key: "agree", value: clamp(+m[1], 5, 9) });
+    } else if (id === "deadlock") {
+      m = t.match(/within\s+(\d+)\s*days?/i) || t.match(/(\d+)\s*days?/i);
+      if (m) out.push({ key: "deadlockLimit", value: clamp(+m[1], 1, 30) });
+      if (/keep the current rules|status quo|current rules stay/i.test(t)) out.push({ key: "deadlockRule", value: "statusquo" });
+      else if (/council of eight/i.test(t)) out.push({ key: "deadlockRule", value: "pause" });
+      else if (/council of one/i.test(t)) out.push({ key: "deadlockRule", value: "councilone" });
+    } else if (id === "recall") {
+      if (/recall.{0,30}(off|not allowed|removed|cannot)/i.test(t)) out.push({ key: "recall", value: false });
+      m = t.match(/(\d+(?:\.\d+)?)\s*%/);
+      if (m) out.push({ key: "recallThreshold", value: clamp(+m[1] / 100, 0.05, 0.8) });
+      m = t.match(/within\s+(\d+)\s*days?/i);
+      if (m) out.push({ key: "recallWindow", value: clamp(+m[1], 1, 20) });
+    } else if (id === "appeal") {
+      if (/appeals?\s+(are|is)\s+(turned off|not allowed|closed|removed)|no appeals/i.test(t)) out.push({ key: "appeal", value: false });
+      else if (/appeal/i.test(t)) out.push({ key: "appeal", value: true });
+      m = t.match(/within\s+(\d+)\s*days?/i) || t.match(/(\d+)\s*days?/i);
+      if (m) out.push({ key: "appealWindow", value: clamp(+m[1], 0, 10) });
+    } else if (id === "veto") {
+      if (/veto[^.]*?(closed by|removed|turned off|not allowed|is closed)/i.test(t) && !/cannot be closed|stay open|stays open/i.test(t)) out.push({ key: "veto", value: false });
+      else if (/veto/i.test(t)) out.push({ key: "veto", value: true });
+      if (/exit[^.]*?(closed by|removed|turned off|not allowed|is closed)/i.test(t) && !/cannot be closed|stay open|stays open/i.test(t)) out.push({ key: "exit", value: false });
+      else if (/exit/i.test(t)) out.push({ key: "exit", value: true });
+    } else if (id === "collective") {
+      if (/collective[^.]*?(turned off|disabled|removed|not used|is off)/i.test(t)) out.push({ key: "ai", value: false });
+      else if (/collective|local ai/i.test(t)) out.push({ key: "ai", value: true });
+    } else if (id === "separation") {
+      if (/not separated|writes and applies|same council/i.test(t)) out.push({ key: "separation", value: false });
+      else if (/writes the rules|apply them|kept apart|separation/i.test(t)) out.push({ key: "separation", value: true });
+    }
+    return out;
+  }
+
+  function ruleLabel(key, value) {
+    var names = { rotationLen: "rotation", agree: "agreement", deadlockLimit: "deadlock limit", deadlockRule: "deadlock rule", recall: "recall", recallThreshold: "recall threshold", recallWindow: "recall window", appeal: "appeals", appealWindow: "appeal window", veto: "veto", exit: "exit", ai: "collective AI", separation: "separation" };
+    var v = value;
+    if (key === "deadlockRule") v = { councilone: "Council of One decides", statusquo: "keep the current rules", pause: "Council of Eight" }[value] || value;
+    else if (typeof value === "boolean") v = value ? "on" : "off";
+    else if (key === "recallThreshold") v = Math.round(value * 100) + "%";
+    else if (/Len|Limit|Window/.test(key)) v = value + " days";
+    else if (key === "agree") v = value + " of 9";
+    return (names[key] || key) + " = " + v;
+  }
+
+  function proposalsFor(id) {
+    return shared.proposals.filter(function (p) { return p.instruction_id === id; });
+  }
+  function currentText(ins) {
+    var ps = proposalsFor(ins.id);
+    return ps.length ? ps[ps.length - 1].text : ins.text;
+  }
+  function memberRules() {
+    var rules = {};
+    shared.proposals.forEach(function (p) {
+      parseRules(p.instruction_id, p.text).forEach(function (r) { rules[r.key] = r.value; });
+    });
+    return rules;
+  }
+  function sharedAIs() {
+    return shared.ais.filter(function (a) { return a.share !== false; });
+  }
+
+  function applyMemberRulesToLive() {
+    var rules = memberRules();
+    settings = Object.assign({}, manualSettings, rules);
+    memberAIsActive = sharedAIs();
+    if (world) {
+      assignRoles(world);
+      syncControls();
+      render();
+    }
+  }
+
+  function api(path, body) {
+    var opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    return fetch(API + path, opt).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "request failed"); return j; }); });
+  }
+
+  function localState() {
+    var l = loadJSON(LS_LOCAL, null);
+    if (!l) l = { members: [], proposals: [], ais: [], tests: [] };
+    return l;
+  }
+  function useLocal() {
+    sharedMode = false;
+    shared = localState();
+    $("shareNote").textContent = "Shared storage is not reachable right now, so contributions are saved only in this browser. Other visitors will not see them.";
+  }
+
+  function refreshShared() {
+    return api("/api/state").then(function (st) {
+      sharedMode = true;
+      shared = st;
+      $("shareNote").textContent = "Contributions are shared. Members, instruction proposals, and local AIs are stored in a free shared database, so other visitors see them too. Your membership is remembered in this browser.";
+      applyMemberRulesToLive();
+      renderGame();
+    }).catch(function () {
+      useLocal();
+      applyMemberRulesToLive();
+      renderGame();
+    });
+  }
+
+  function renderJoin() {
+    var box = $("joinBox");
+    if (me) {
+      box.innerHTML = '<div class="joinrow"><span>You are <b>' + esc(me.name) + '</b>, a Council of One member.</span><button id="leaveBtn">Change name</button><span class="muted">' + shared.members.length + ' member' + (shared.members.length === 1 ? "" : "s") + ' joined' + (sharedMode ? "" : " in this browser") + '.</span></div>';
+      $("leaveBtn").addEventListener("click", function () { me = null; saveJSON(LS_ME, null); renderGame(); });
+    } else {
+      box.innerHTML = '<div class="joinrow"><label for="joinName">Display name</label><input type="text" id="joinName" maxlength="40" placeholder="Your name" autocomplete="nickname"><button id="joinBtn" class="primary">Join the Council of One</button><span class="muted">No password. This browser remembers you.</span></div><div class="muted" id="joinErr"></div>';
+      $("joinBtn").addEventListener("click", join);
+      $("joinName").addEventListener("keydown", function (e) { if (e.key === "Enter") join(); });
+    }
+  }
+
+  function join() {
+    var name = ($("joinName").value || "").trim().slice(0, 40);
+    if (!name) { $("joinErr").textContent = "Enter a display name to join."; return; }
+    me = { id: newId(), name: name };
+    saveJSON(LS_ME, me);
+    if (sharedMode) {
+      api("/api/join", { id: me.id, name: me.name }).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); }).catch(function () {
+        var l = localState(); l.members.push({ id: me.id, name: me.name }); saveJSON(LS_LOCAL, l); useLocal(); renderGame();
+      });
+    } else {
+      var l = localState();
+      if (!l.members.some(function (m) { return m.id === me.id; })) l.members.push({ id: me.id, name: me.name });
+      saveJSON(LS_LOCAL, l); shared = l; renderGame();
+    }
+  }
+
+  function needMember() {
+    if (me) return true;
+    $("joinPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+    var err = $("joinErr");
+    if (err) err.textContent = "Join the Council of One first.";
+    return false;
+  }
+
+  function renderInstructions() {
+    var host = $("instructions");
+    host.innerHTML = INSTRUCTIONS.map(function (ins) {
+      var ps = proposalsFor(ins.id);
+      var text = currentText(ins);
+      var rules = parseRules(ins.id, text);
+      var last = ps.length ? ps[ps.length - 1] : null;
+      var hist = ps.slice(-4).reverse().map(function (p) {
+        var rs = parseRules(p.instruction_id, p.text);
+        return "<li><b>" + esc(p.member_name) + "</b> proposed: " + esc(p.text) + (rs.length ? ' <span class="pill">' + rs.map(function (r) { return esc(ruleLabel(r.key, r.value)); }).join(", ") + "</span>" : ' <span class="pill">wording only</span>') + "</li>";
+      }).join("");
+      return '<div class="instr" data-ins="' + ins.id + '"><h4>' + esc(ins.title) + '</h4><p class="cur">' + esc(text) + '</p>' +
+        '<div class="meta">' + (last ? "Current text proposed by " + esc(last.member_name) + "." : "Original instruction.") +
+        (rules.length ? " Runs as: " + rules.map(function (r) { return esc(ruleLabel(r.key, r.value)); }).join(", ") + "." : " This wording is shown as the current instruction. It does not change a simulation setting.") +
+        '</div>' + (hist ? '<ul class="hist">' + hist + "</ul>" : "") +
+        '<div class="edit"><button data-edit="' + ins.id + '">Propose a change</button><div class="editbox" id="edit_' + ins.id + '" hidden><textarea id="ta_' + ins.id + '" maxlength="1200">' + esc(text) + '</textarea><div class="joinrow"><button class="primary" data-save="' + ins.id + '">Save proposal</button><button data-cancel="' + ins.id + '">Cancel</button><span class="muted" id="msg_' + ins.id + '"></span></div></div></div></div>';
+    }).join("");
+    host.querySelectorAll("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { if (!needMember()) return; $("edit_" + b.dataset.edit).hidden = false; }); });
+    host.querySelectorAll("[data-cancel]").forEach(function (b) { b.addEventListener("click", function () { $("edit_" + b.dataset.cancel).hidden = true; }); });
+    host.querySelectorAll("[data-save]").forEach(function (b) { b.addEventListener("click", function () { saveProposal(b.dataset.save); }); });
+  }
+
+  function saveProposal(id) {
+    if (!needMember()) return;
+    var text = ($("ta_" + id).value || "").trim();
+    if (!text) { $("msg_" + id).textContent = "Write the instruction first."; return; }
+    var rules = parseRules(id, text);
+    var rec = { member_id: me.id, member_name: me.name, instruction_id: id, text: text, rule_key: rules[0] ? rules[0].key : null, rule_value: rules[0] ? String(rules[0].value) : null };
+    contributed = true;
+    if (sharedMode) {
+      api("/api/proposals", { memberId: me.id, memberName: me.name, instructionId: id, text: text, ruleKey: rec.rule_key, ruleValue: rec.rule_value }).then(function (st) {
+        shared = st; applyMemberRulesToLive(); renderGame();
+      }).catch(function () { saveLocalProposal(rec); });
+    } else saveLocalProposal(rec);
+  }
+  function saveLocalProposal(rec) {
+    var l = localState();
+    rec.id = l.proposals.length + 1;
+    l.proposals.push(rec);
+    saveJSON(LS_LOCAL, l);
+    useLocal();
+    applyMemberRulesToLive();
+    renderGame();
+  }
+
+  function renderAIForm() {
+    var mine = shared.ais.filter(function (a) { return me && a.member_id === me.id; })[0];
+    var watches = mine ? mine.watches || [] : ["hiding", "favors", "capture"];
+    var host = $("aiForm");
+    host.innerHTML =
+      '<div class="field"><span>Name of your AI</span><input type="text" id="aiName" maxlength="60" value="' + esc(mine ? mine.ai_name : "") + '" placeholder="For example, Lantern"></div>' +
+      '<div class="field"><span>What it watches for</span><div class="chips" id="aiWatches">' + VKEYS.map(function (v) { return '<label><input type="checkbox" value="' + v + '"' + (watches.indexOf(v) >= 0 ? " checked" : "") + "> " + esc(VECTORS[v].name) + "</label>"; }).join("") + "</div></div>" +
+      '<div class="field"><span>What you consider harm</span><textarea id="aiHarm" maxlength="800" placeholder="Describe what counts as harm to you.">' + esc(mine ? mine.harm_view : "") + "</textarea></div>" +
+      '<div class="field"><span>What it puts first</span><input type="text" id="aiPriorities" maxlength="400" style="width:100%" value="' + esc(mine ? mine.priorities : "") + '" placeholder="For example, protect the harmed person first"></div>' +
+      '<div class="field"><span>How it flags issues</span><select id="aiFlag"><option value="careful">Careful: flags only clear harm</option><option value="balanced">Balanced</option><option value="sensitive">Sensitive: flags early signs</option></select></div>' +
+      '<div class="slider"><label>How readily it raises a flag <output id="aiSensOut"></output></label><input type="range" id="aiSens" min="0" max="100" value="' + (mine ? mine.sensitivity : 60) + '"></div>' +
+      '<label class="toggle"><input type="checkbox" id="aiShare"' + (!mine || mine.share !== false ? " checked" : "") + "> Share this local AI with the collective oversight AI</label>" +
+      '<div class="joinrow"><button id="saveAI" class="primary">' + (mine ? "Update my AI" : "Create my AI") + '</button><span class="muted" id="aiMsg"></span></div>';
+    $("aiFlag").value = mine ? mine.flag_style : "balanced";
+    var sens = $("aiSens");
+    $("aiSensOut").textContent = sens.value + "%";
+    sens.addEventListener("input", function () { $("aiSensOut").textContent = sens.value + "%"; });
+    $("saveAI").addEventListener("click", saveAI);
+  }
+
+  function saveAI() {
+    if (!needMember()) return;
+    var aiName = ($("aiName").value || "").trim();
+    if (!aiName) { $("aiMsg").textContent = "Give your AI a name."; return; }
+    var watches = Array.prototype.map.call(document.querySelectorAll("#aiWatches input:checked"), function (c) { return c.value; });
+    var body = { memberId: me.id, memberName: me.name, aiName: aiName, watches: watches, harmView: $("aiHarm").value, priorities: $("aiPriorities").value, flagStyle: $("aiFlag").value, sensitivity: +$("aiSens").value, share: $("aiShare").checked };
+    contributed = true;
+    if (sharedMode) {
+      api("/api/ais", body).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); $("aiMsg").textContent = "Saved."; }).catch(function () { saveLocalAI(body); });
+    } else saveLocalAI(body);
+  }
+  function saveLocalAI(body) {
+    var l = localState();
+    var rec = { member_id: body.memberId, member_name: body.memberName, ai_name: body.aiName, watches: body.watches, harm_view: body.harmView, priorities: body.priorities, flag_style: body.flagStyle, sensitivity: body.sensitivity, share: body.share };
+    l.ais = l.ais.filter(function (a) { return a.member_id !== body.memberId; });
+    l.ais.push(rec);
+    saveJSON(LS_LOCAL, l);
+    useLocal();
+    applyMemberRulesToLive();
+    renderGame();
+  }
+
+  function renderAIList() {
+    var list = $("aiList");
+    var ais = shared.ais;
+    var sharedOnes = sharedAIs();
+    $("aiSummary").textContent = ais.length ? (sharedOnes.length + " shared local AI" + (sharedOnes.length === 1 ? "" : "s") + " feed the collective oversight AI. Collective strength multiplier from members: " + memberAIBoost().toFixed(2) + ".") : "No member has created a local AI yet.";
+    list.innerHTML = ais.map(function (a) {
+      var w = (a.watches || []).map(function (v) { return VECTORS[v] ? VECTORS[v].name : v; }).join(", ") || "nothing selected";
+      return "<li><b>" + esc(a.ai_name) + "</b> by " + esc(a.member_name) + (a.share === false ? ' <span class="pill">not shared</span>' : ' <span class="pill">in the collective</span>') +
+        "<div class='muted'>Watches: " + esc(w) + ". Flags: " + esc(a.flag_style) + ", readiness " + a.sensitivity + "%.</div>" +
+        (a.harm_view ? "<div>Harm, as this member sees it: " + esc(a.harm_view) + "</div>" : "") +
+        (a.priorities ? "<div class='muted'>Puts first: " + esc(a.priorities) + "</div>" : "") + "</li>";
+    }).join("");
+  }
+
+  function snapshot(agg) {
+    var resolved = agg.stopped + agg.appealed + agg.residual;
+    return { attempts: agg.attempts, stopped: agg.stopped, appealed: agg.appealed, residual: agg.residual, share: resolved ? 100 * agg.residual / resolved : 0, deadlocks: agg.deadlocks, recalls: agg.recalls };
+  }
+
+  function runTest() {
+    var saved = Object.assign({}, settings);
+    var savedAI = memberAIsActive;
+    var seedSaved = world.seed;
+    var beforeSettings = Object.assign({}, manualSettings);
+    settings = beforeSettings;
+    memberAIsActive = [];
+    var before = snapshot(runMany(200, 3));
+    var rules = memberRules();
+    settings = Object.assign({}, manualSettings, rules);
+    memberAIsActive = sharedAIs();
+    var after = snapshot(runMany(200, 3));
+    settings = saved;
+    memberAIsActive = savedAI;
+    world.seed = seedSaved;
+    var score = Math.round(100 - after.share);
+    lastTest = { before: before, after: after, score: score, rules: rules, ais: memberAIsActive.length, proposals: shared.proposals.length, members: shared.members.length, by: me ? me.name : "Visitor" };
+    tested = true; sawResult = true;
+    renderTest();
+    renderProgress();
+    var summary = { before: before.share, after: after.share, score: score, members: shared.members.length, proposals: shared.proposals.length, ais: memberAIsActive.length };
+    if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state"); }).then(function (st) { shared = st; renderHistory(); }).catch(function () {});
+    else {
+      var l = localState();
+      l.tests.unshift({ member_name: lastTest.by, summary: summary });
+      l.tests = l.tests.slice(0, 20);
+      saveJSON(LS_LOCAL, l);
+      shared.tests = l.tests;
+      renderHistory();
+    }
+  }
+
+  function delta(b, a, lowerBetter) {
+    var d = a - b;
+    var good = lowerBetter ? d < 0 : d > 0;
+    var cls = d === 0 ? "muted" : good ? "delta-good" : "delta-bad";
+    var sign = d > 0 ? "+" : "";
+    return '<span class="' + cls + '">' + sign + (Math.round(d * 10) / 10) + "</span>";
+  }
+
+  function renderTest() {
+    if (!lastTest) return;
+    var b = lastTest.before, a = lastTest.after;
+    var ruleText = Object.keys(lastTest.rules).map(function (k) { return ruleLabel(k, lastTest.rules[k]); }).join("; ") || "none";
+    var improved = a.share < b.share - 0.05;
+    var worse = a.share > b.share + 0.05;
+    $("testNote").textContent = "Tested with " + lastTest.proposals + " instruction proposal" + (lastTest.proposals === 1 ? "" : "s") + " and " + lastTest.ais + " shared local AI" + (lastTest.ais === 1 ? "" : "s") + ".";
+    $("testResult").innerHTML =
+      '<div class="stats" style="margin-top:10px">' +
+      '<div class="stat"><b>' + lastTest.score + '</b><span>Future score after input (100 minus residual share)</span></div>' +
+      '<div class="stat"><b>' + b.share.toFixed(1) + '%</b><span>Residual share before</span></div>' +
+      '<div class="stat"><b>' + a.share.toFixed(1) + '%</b><span>Residual share after</span></div>' +
+      '<div class="stat"><b>' + (improved ? "Improved" : worse ? "Worse" : "Unchanged") + '</b><span>Direction of residual harm</span></div>' +
+      "</div>" +
+      '<p class="muted">Rules applied from instructions: ' + esc(ruleText) + ". Shared local AIs: " + lastTest.ais + ".</p>" +
+      '<div class="scroll"><table><thead><tr><th>Measure</th><th class="num">Before</th><th class="num">After</th><th class="num">Change</th></tr></thead><tbody>' +
+      row("Residual harm", b.residual, a.residual, true) +
+      row("Residual share", b.share.toFixed(1) + "%", a.share.toFixed(1) + "%", true, a.share - b.share) +
+      row("Stopped", b.stopped, a.stopped, false) +
+      row("Appealed", b.appealed, a.appealed, false) +
+      row("Deadlocks", b.deadlocks, a.deadlocks, true) +
+      row("Recalls", b.recalls, a.recalls, false) +
+      "</tbody></table></div>";
+  }
+  function row(name, b, a, lowerBetter, dOverride) {
+    var bn = typeof b === "number" ? b : parseFloat(b);
+    var an = typeof a === "number" ? a : parseFloat(a);
+    var d = dOverride == null ? an - bn : dOverride;
+    return "<tr><td>" + name + "</td><td class='num'>" + b + "</td><td class='num'>" + a + "</td><td class='num'>" + delta(0, d, lowerBetter) + "</td></tr>";
+  }
+
+  function renderHistory() {
+    var tb = $("testHistory").querySelector("tbody");
+    if (!shared.tests || !shared.tests.length) { tb.innerHTML = '<tr><td colspan="7" class="muted">No tests recorded yet.</td></tr>'; return; }
+    tb.innerHTML = shared.tests.map(function (t) {
+      var s = t.summary || {};
+      return "<tr><td>" + esc(t.member_name) + "</td><td>" + esc(s.members == null ? "" : s.members) + "</td><td>" + esc(s.proposals == null ? "" : s.proposals) + "</td><td>" + esc(s.ais == null ? "" : s.ais) + "</td><td class='num'>" + (s.before == null ? "" : Number(s.before).toFixed(1) + "%") + "</td><td class='num'>" + (s.after == null ? "" : Number(s.after).toFixed(1) + "%") + "</td><td class='num'>" + esc(s.score == null ? "" : s.score) + "</td></tr>";
+    }).join("");
+  }
+
+  function renderProgress() {
+    contributed = contributed || shared.proposals.length > 0 || shared.ais.length > 0;
+    var steps = [!!me, contributed, tested, sawResult];
+    var firstOpen = steps.indexOf(false);
+    for (var i = 1; i <= 4; i++) {
+      var el = $("loop" + i);
+      el.className = steps[i - 1] ? "done" : (firstOpen === i - 1 ? "now" : "");
+    }
+    var score = lastTest ? lastTest.score : "–";
+    var after = lastTest ? lastTest.after.share.toFixed(1) + "%" : "–";
+    $("gameScore").innerHTML =
+      '<div class="stat"><b>' + shared.members.length + '</b><span>Council of One members</span></div>' +
+      '<div class="stat"><b>' + shared.proposals.length + '</b><span>Instruction proposals</span></div>' +
+      '<div class="stat"><b>' + sharedAIs().length + '</b><span>Local AIs in the collective</span></div>' +
+      '<div class="stat"><b>' + score + '</b><span>Future score' + (lastTest ? ", residual after " + after : "") + '</span></div>';
+  }
+
+  function renderGame() {
+    renderJoin();
+    renderInstructions();
+    renderAIForm();
+    renderAIList();
+    renderHistory();
+    renderProgress();
+    renderTest();
+  }
+
+  // Keep manual settings in sync when the player uses sliders, presets, or toggles.
+  function rememberManual() { manualSettings = Object.assign({}, settings); }
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.id && e.target.id.indexOf("s_") === 0) rememberManual();
+  });
+  document.addEventListener("change", function (e) {
+    if (!e.target || !e.target.id) return;
+    if (e.target.id.indexOf("c_") === 0 || e.target.id.indexOf("m") === 0 || e.target.id === "autoAttempts") rememberManual();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-preset]"), function (b) {
+    b.addEventListener("click", function () { rememberManual(); applyMemberRulesToLive(); });
+  });
+
+  me = loadJSON(LS_ME, null);
+  $("runTest").addEventListener("click", runTest);
+  renderGame();
+  refreshShared();
+  setInterval(function () { if (sharedMode) refreshShared(); }, 20000);
+
+  window.__game = {
+    state: function () { return { me: me, sharedMode: sharedMode, shared: shared, rules: memberRules(), ais: sharedAIs().length, boost: memberAIBoost(), settings: Object.assign({}, settings), lastTest: lastTest }; },
+    parseRules: parseRules,
+    test: runTest
+  };
+
   window.__sim = { get world() { return world; }, settings: settings, step: function (n) { for (var i = 0; i < (n || 1); i++) stepDay(world); render(); }, totals: function () { return totals(world); }, sweep: runSweep, compare: comparePresets, petition: forcePetition, deadlockTest: function () { startProposal(world, true); } };
 })();
 </script>
