@@ -136,6 +136,7 @@
     </ol>
     <div class="stats" id="gameScore"></div>
     <div id="joinBox"></div>
+    <div id="accountBox" class="accountbox" style="margin-top:8px"></div>
     <p class="muted" id="shareNote" style="margin:8px 0 0">Checking whether contributions can be shared…</p>
   </div>
 
@@ -153,12 +154,12 @@
       <h3>Local AIs in the collective</h3>
       <p class="muted" id="aiSummary" style="margin:0"></p>
       <ul class="ailist" id="aiList"></ul>
-      <h3>Study a public page</h3>
-      <p class="muted" style="margin:0 0 6px">Give your AI one public web address. It reads only that page, then uses what it read to rewrite its own decision code and to propose instruction changes inside this game. Every change still has to pass the zero-harm rule: if it would harm even one person, the AI refuses or revises it, and the log says what changed, what was refused, and why, citing the page. The AI does not log in, post, follow other links, or change the website it reads.</p>
+      <h3>Study a public page or video</h3>
+      <p class="muted" style="margin:0 0 6px">Give your AI one public web address, including a public video link such as YouTube. For a video it reads only the text the video publishes: its title, description, and captions when they are publicly available. It does not download the video or try to understand it from the pictures alone. It reads only that page, then uses what it read to rewrite its own decision code and to propose instruction changes inside this game. Every change still has to pass the zero-harm rule: if it would harm even one person, the AI refuses or revises it, and the log says what changed, what was refused, and why, citing the page. The AI does not log in, post, follow other links, or change the website it reads.</p>
       <div class="joinrow">
-        <label for="studyUrl">Public web address</label>
-        <input type="text" id="studyUrl" maxlength="2000" placeholder="https://example.com" style="min-width:220px;flex:1">
-        <button id="studyRead" class="primary">Ask my AI to read this page and apply what it learns</button>
+        <label for="studyUrl">Public web address or video link</label>
+        <input type="text" id="studyUrl" maxlength="2000" placeholder="https://example.com or a YouTube link" style="min-width:220px;flex:1">
+        <button id="studyRead" class="primary">Ask my AI to read this page or video and apply what it learns</button>
       </div>
       <p class="muted" id="studyMsg" style="margin:6px 0 0"></p>
       <div id="studyResult" hidden>
@@ -1526,8 +1527,8 @@
   function renderJoin() {
     var box = $("joinBox");
     if (me) {
-      box.innerHTML = '<div class="joinrow"><span>You are <b>' + esc(me.name) + '</b>, a Council of One member.</span><button id="leaveBtn">Change name</button><span class="muted">' + shared.members.length + ' member' + (shared.members.length === 1 ? "" : "s") + ' joined' + (sharedMode ? "" : " in this browser") + '.</span></div>';
-      $("leaveBtn").addEventListener("click", function () { me = null; saveJSON(LS_ME, null); renderGame(); });
+      box.innerHTML = '<div class="joinrow"><span>You are <b>' + esc(me.name) + '</b>, a Council of One member.</span><button id="leaveBtn">' + (account ? "Log out" : "Change name") + '</button><span class="muted">' + shared.members.length + ' member' + (shared.members.length === 1 ? "" : "s") + ' joined' + (sharedMode ? "" : " in this browser") + '.</span></div>';
+      $("leaveBtn").addEventListener("click", function () { if (account) { logoutAccount(); return; } me = null; saveJSON(LS_ME, null); renderGame(); });
     } else {
       box.innerHTML = '<div class="joinrow"><label for="joinName">Display name</label><input type="text" id="joinName" maxlength="40" placeholder="Your name" autocomplete="nickname"><button id="joinBtn" class="primary">Join the Council of One</button><span class="muted">No password. This browser remembers you.</span></div><div class="muted" id="joinErr"></div>';
       $("joinBtn").addEventListener("click", join);
@@ -1600,7 +1601,7 @@
     contributed = true;
     if (sharedMode) {
       api("/api/proposals", { memberId: me.id, memberName: me.name, instructionId: id, text: text, ruleKey: rec.rule_key, ruleValue: rec.rule_value }).then(function (st) {
-        shared = st; applyMemberRulesToLive(); renderGame();
+        shared = st; applyMemberRulesToLive(); renderGame(); saveAccountProgress();
       }).catch(function () { saveLocalProposal(rec); });
     } else saveLocalProposal(rec);
   }
@@ -1642,7 +1643,7 @@
     var body = { memberId: me.id, memberName: me.name, aiName: aiName, watches: watches, harmView: $("aiHarm").value, priorities: $("aiPriorities").value, flagStyle: $("aiFlag").value, sensitivity: +$("aiSens").value, share: $("aiShare").checked };
     contributed = true;
     if (sharedMode) {
-      api("/api/ais", body).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); $("aiMsg").textContent = "Saved."; }).catch(function () { saveLocalAI(body); });
+      api("/api/ais", body).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); $("aiMsg").textContent = "Saved."; saveAccountProgress(); }).catch(function () { saveLocalAI(body); });
     } else saveLocalAI(body);
   }
   function saveLocalAI(body) {
@@ -1695,6 +1696,7 @@
     tested = true; sawResult = true;
     renderTest();
     renderProgress();
+    saveAccountProgress();
     var summary = { before: before.share, after: after.share, score: score, members: shared.members.length, proposals: shared.proposals.length, ais: memberAIsActive.length };
     if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state"); }).then(function (st) { shared = st; renderHistory(); }).catch(function () {});
     else {
@@ -1774,6 +1776,7 @@
 
   function renderGame() {
     renderJoin();
+    renderAccount();
     renderInstructions();
     renderAIForm();
     renderAIList();
@@ -1872,6 +1875,7 @@
     if (!lessons.length) {
       $("studyMsg").textContent = "Your AI read the page, but it found no instruction it could turn into a rule change. Nothing was changed.";
       $("studyActions").innerHTML = "<li class='muted'>No rule change was drawn from this page.</li>";
+      rememberStudy(page, $("studyMsg").textContent);
       return Promise.resolve();
     }
     var author = ((ai.ai_name || "AI") + " (AI of " + me.name + ")").slice(0, 40);
@@ -1902,14 +1906,122 @@
         return "<li><b>" + label + "</b> · " + esc(x.who) + ": " + esc(x.why) + " Source: " + esc(source) + "</li>";
       }).join("") || "<li class='muted'>The AI recorded the page, and the decision-code log shows the review.</li>";
       showPage();
+      rememberStudy(page, $("studyMsg").textContent);
     });
+  }
+
+
+  // ---------- Accounts: saved progress ----------
+  var LS_TOKEN = "nf_account_token", LS_STUDY = "nf_last_study";
+  var account = null; // { username, token }
+  var lastStudy = null;
+
+  function renderAccount() {
+    var box = $("accountBox");
+    if (!box) return;
+    var mode = account ? "in:" + account.username : "out";
+    if (box.dataset.mode === mode && box.innerHTML) return; // keep what the person is typing during refreshes
+    box.dataset.mode = mode;
+    if (account) {
+      box.innerHTML = '<div class="joinrow"><span>Logged in as <b>' + esc(account.username) + '</b>. Your membership, AI, proposals, and study and test progress are saved to this account.</span><button id="logoutBtn">Log out</button><span class="muted" id="accountMsg"></span></div>';
+      $("logoutBtn").addEventListener("click", logoutAccount);
+      return;
+    }
+    box.innerHTML = '<details id="accountDetails"><summary>Save your progress to a free account</summary>' +
+      '<p class="muted" style="margin:6px 0">Create an account or log in. Your Council of One membership, your AI, your proposals, and your study and test progress are saved to the account, so they come back when you log in again, including from another browser. If you already joined in this browser, signing up keeps that membership.</p>' +
+      '<div class="joinrow"><label for="acctUser">Username</label><input type="text" id="acctUser" maxlength="30" autocomplete="username">' +
+      '<label for="acctPass">Password</label><input type="password" id="acctPass" maxlength="200" autocomplete="current-password">' +
+      '<label for="acctName">Display name</label><input type="text" id="acctName" maxlength="40" autocomplete="nickname" placeholder="For a new account"></div>' +
+      '<div class="joinrow" style="margin-top:6px"><button id="signupBtn" class="primary">Sign up</button><button id="loginBtn">Log in</button><span class="muted" id="accountMsg"></span></div></details>';
+    $("signupBtn").addEventListener("click", function () { submitAccount("signup"); });
+    $("loginBtn").addEventListener("click", function () { submitAccount("login"); });
+  }
+
+  function applyAccount(res, token) {
+    account = { username: res.username, token: token || res.token };
+    saveJSON(LS_TOKEN, account.token);
+    me = { id: res.member.id, name: res.member.name };
+    saveJSON(LS_ME, me);
+    if (res.state) { shared = res.state; sharedMode = true; }
+    var p = res.progress || {};
+    contributed = !!p.contributed || (res.proposals && res.proposals.length > 0) || !!res.ai;
+    if (p.lastTest && p.lastTest.before && p.lastTest.after) { lastTest = p.lastTest; tested = true; sawResult = true; }
+    else { tested = !!p.tested; sawResult = !!p.sawResult; }
+    lastStudy = p.lastStudy && p.lastStudy.url ? p.lastStudy : null;
+    if (lastStudy) saveJSON(LS_STUDY, lastStudy); else { try { localStorage.removeItem(LS_STUDY); } catch (e) {} }
+    applyMemberRulesToLive();
+    renderGame();
+    showSavedStudy();
+  }
+
+  function submitAccount(kind) {
+    var username = ($("acctUser").value || "").trim();
+    var password = $("acctPass").value || "";
+    var displayName = ($("acctName").value || "").trim() || (me ? me.name : "") || username;
+    var msg = $("accountMsg");
+    if (!username || !password) { msg.textContent = "Enter a username and password."; return; }
+    msg.textContent = kind === "signup" ? "Creating your account…" : "Logging in…";
+    var body = kind === "signup" ? { username: username, password: password, displayName: displayName, memberId: me ? me.id : null } : { username: username, password: password };
+    api("/api/account/" + kind, body).then(function (res) {
+      applyAccount(res);
+      if (kind === "signup") saveAccountProgress();
+      var m = $("accountMsg"); if (m) m.textContent = kind === "signup" ? "Account created. Your progress is saved to it." : "Logged in. Your saved progress is loaded.";
+    }).catch(function (e) { var m = $("accountMsg"); if (m) m.textContent = e.message || "That did not work."; });
+  }
+
+  function logoutAccount() {
+    var token = account && account.token;
+    account = null;
+    try { localStorage.removeItem(LS_TOKEN); localStorage.removeItem(LS_STUDY); } catch (e) {}
+    me = null; saveJSON(LS_ME, null);
+    lastTest = null; tested = false; sawResult = false; contributed = false; lastStudy = null;
+    if (token) api("/api/account/logout", { token: token }).catch(function () {});
+    renderGame();
+    var r = $("studyResult"); if (r) r.hidden = true;
+    var sm = $("studyMsg"); if (sm) sm.textContent = "";
+    var m = $("accountMsg"); if (m) m.textContent = "Logged out. Your progress stays saved to your account.";
+  }
+
+  function saveAccountProgress() {
+    if (!account) return Promise.resolve();
+    var progress = { contributed: !!contributed, tested: !!tested, sawResult: !!sawResult };
+    if (lastTest) progress.lastTest = lastTest;
+    if (lastStudy) progress.lastStudy = lastStudy;
+    return api("/api/account/progress", { token: account.token, progress: progress, displayName: me ? me.name : "" }).catch(function () {});
+  }
+
+  function restoreAccount() {
+    var token = loadJSON(LS_TOKEN, null);
+    if (!token) return Promise.resolve();
+    return api("/api/account/me", { token: token }).then(function (res) { applyAccount(res, token); }).catch(function (e) {
+      if (/login has ended/.test(e.message || "")) { try { localStorage.removeItem(LS_TOKEN); } catch (x) {} }
+    });
+  }
+
+  function showSavedStudy() {
+    if (!lastStudy || !$("studyResult")) return;
+    $("studyTitle").textContent = lastStudy.title || "What the AI read";
+    $("studySummary").textContent = lastStudy.summary || "";
+    $("studySource").textContent = lastStudy.url;
+    $("studySource").href = lastStudy.url;
+    $("studyMsg").textContent = "Saved study from your account" + (lastStudy.at ? " (" + lastStudy.at + ")" : "") + ": " + (lastStudy.message || "");
+    $("studyActions").innerHTML = (lastStudy.actions || []).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("");
+    $("studyResult").hidden = false;
+    if (!$("studyUrl").value) $("studyUrl").value = lastStudy.url;
+  }
+
+  function rememberStudy(page, message) {
+    var actions = Array.prototype.map.call($("studyActions").querySelectorAll("li"), function (li) { return li.textContent; });
+    lastStudy = { url: page.source || page.requested || "", title: page.title || "", summary: page.summary || "", message: message || "", actions: actions, at: new Date().toLocaleString() };
+    saveJSON(LS_STUDY, lastStudy);
+    saveAccountProgress();
   }
 
   me = loadJSON(LS_ME, null);
   setupStudy();
   $("runTest").addEventListener("click", runTest);
   renderGame();
-  refreshShared();
+  refreshShared().then(function () { return restoreAccount(); });
   setInterval(function () { if (sharedMode) refreshShared(); }, 20000);
 
   window.__game = {

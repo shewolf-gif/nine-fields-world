@@ -113,12 +113,14 @@ async function assertPublicUrl(raw) {
   return u;
 }
 
-function requestOnce(u) {
+function requestOnce(u, options) {
+  const o = options || {};
+  const maxBytes = o.maxBytes || MAX_BYTES;
   return new Promise((resolve, reject) => {
     const lib = u.protocol === "https:" ? httpsLib : httpLib;
     const req = lib.request(u, {
-      method: "GET",
-      headers: { "User-Agent": "NineFieldsStudyReader/1.0", Accept: "text/html,text/plain;q=0.9" },
+      method: o.method || "GET",
+      headers: Object.assign({ "User-Agent": "NineFieldsStudyReader/1.0", Accept: "text/html,text/plain;q=0.9" }, o.headers || {}),
       timeout: FETCH_MS,
       lookup(hostname, opts, cb) {
         dns.lookup(hostname, { all: true }).then((addrs) => {
@@ -133,7 +135,7 @@ function requestOnce(u) {
       let size = 0;
       res.on("data", (c) => {
         size += c.length;
-        if (size > MAX_BYTES) { req.destroy(); reject(Object.assign(new Error("That page is too large to summarize."), { status: 413 })); }
+        if (size > maxBytes) { req.destroy(); reject(Object.assign(new Error("That page is too large to summarize."), { status: 413 })); }
         else chunks.push(c);
       });
       res.on("end", () => resolve({ status: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
@@ -141,7 +143,7 @@ function requestOnce(u) {
     });
     req.on("timeout", () => { req.destroy(); reject(Object.assign(new Error("That page took too long to answer."), { status: 504 })); });
     req.on("error", reject);
-    req.end();
+    req.end(o.body || undefined);
   });
 }
 
@@ -238,7 +240,9 @@ function fxStatus(j) {
   const text = xText(t.text);
   if (!text || isJsNotice(text)) return null;
   const a = t.author || {};
-  return { text, name: xText(a.name), handle: xText(a.screen_name) };
+  const media = t.media || {};
+  const hasVideo = Array.isArray(media.videos) && media.videos.length > 0;
+  return { text, name: xText(a.name), handle: xText(a.screen_name), hasVideo };
 }
 function oembedStatus(j) {
   if (!j || typeof j.html !== "string") return null;
@@ -266,7 +270,8 @@ async function readXPage(u, requested) {
     if (!post) throw Object.assign(new Error("X did not provide the page text for that post. It may be deleted, protected, or unavailable. Give your AI a link to a specific public post. Nothing was changed."), { status: 400 });
     const who = whoLabel(post.name, post.handle);
     const body = post.text.slice(0, 6000);
-    return { title: "Post by " + who + " on X", summary: ("Post by " + who + " on X: " + body).slice(0, 900), excerpt: body, source, requested: source, reader: via };
+    const videoNote = post.hasVideo ? " This post includes a video. X did not provide captions for it, so the AI read the post text only and did not try to understand the video from its pictures." : "";
+    return { title: "Post by " + who + " on X", summary: ("Post by " + who + " on X: " + body + videoNote).slice(0, 1200), excerpt: body, source, requested: source, reader: via, hasVideo: !!post.hasVideo };
   }
   if (target.kind === "profile") {
     const j = await fetchReaderJson("https://api.fxtwitter.com/" + target.user);
@@ -284,10 +289,131 @@ async function readXPage(u, requested) {
   throw Object.assign(new Error(X_UNREADABLE), { status: 400 });
 }
 
+
+// ---------- Video study ----------
+// Reads only text that a public video publishes: title, description, and captions when they are
+// publicly available. The video itself is never downloaded, stored, or republished.
+const VIDEO_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com", "vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
+const VIDEO_FILE = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i;
+const NO_VIDEO_TEXT = "This video has no readable text. It has no public title, description, or captions that the AI can read, and the AI does not try to understand a video from its pictures or sound alone. Nothing was changed.";
+
+function isVideoUrl(u) {
+  const h = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (VIDEO_HOSTS.has(h)) return true;
+  return VIDEO_FILE.test(u.pathname);
+}
+
+function youtubeId(u) {
+  const h = u.hostname.toLowerCase();
+  let id = "";
+  if (h === "youtu.be" || h === "www.youtu.be") id = u.pathname.split("/").filter(Boolean)[0] || "";
+  else {
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts[0] === "watch" || parts.length === 0) id = u.searchParams.get("v") || "";
+    else if (["shorts", "embed", "live", "v"].includes(parts[0])) id = parts[1] || "";
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : "";
+}
+
+function vimeoId(u) {
+  const parts = u.pathname.split("/").filter(Boolean);
+  return parts.find((p) => /^\d{5,12}$/.test(p)) || "";
+}
+
+async function fixedFetch(url, options) {
+  const u = await assertPublicUrl(url);
+  try { return await requestOnce(u, options); } catch (e) { return { status: 0, headers: {}, body: "", error: e }; }
+}
+
+function captionTextFromXml(xml) {
+  if (!xml || /<html/i.test(xml.slice(0, 300))) return "";
+  const parts = [];
+  const re = /<(text|p)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m;
+  while ((m = re.exec(xml)) && parts.length < 4000) {
+    const t = decodeEntities(decodeEntities(m[2].replace(/<[^>]+>/g, " "))).replace(/\s+/g, " ").trim();
+    if (t) parts.push(t);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+async function youtubeCaptions(player) {
+  const list = player && player.captions && player.captions.playerCaptionsTracklistRenderer;
+  const tracks = list && Array.isArray(list.captionTracks) ? list.captionTracks : [];
+  if (!tracks.length) return { text: "", note: "This video has no public captions." };
+  const pick = tracks.find((t) => t.languageCode === "en" && t.kind !== "asr") || tracks.find((t) => t.languageCode === "en") || tracks.find((t) => String(t.languageCode || "").startsWith("en")) || tracks[0];
+  let cap;
+  try { cap = new URL(String(pick.baseUrl || "")); } catch { return { text: "", note: "Captions were listed but could not be read." }; }
+  if (cap.protocol !== "https:" || !/(^|\.)youtube\.com$/.test(cap.hostname) || cap.pathname !== "/api/timedtext") return { text: "", note: "Captions were listed but could not be read." };
+  const res = await fixedFetch(cap.toString(), { headers: { "User-Agent": "Mozilla/5.0", Accept: "*/*" } });
+  const text = res.status === 200 ? captionTextFromXml(res.body) : "";
+  if (!text) return { text: "", note: "This video lists captions, but YouTube did not provide the caption text to the reader." };
+  const lang = clean(pick.languageCode, 12);
+  return { text, note: "Captions (" + lang + (pick.kind === "asr" ? ", automatic" : "") + ") were read." };
+}
+
+async function readYouTube(u, source) {
+  const id = youtubeId(u);
+  if (!id) throw Object.assign(new Error("That YouTube address is not a link to a specific video. Give your AI a link to one video, such as https://www.youtube.com/watch?v= followed by the video id. Nothing was changed."), { status: 400 });
+  const payload = JSON.stringify({ context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en" } }, videoId: id });
+  const res = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: payload, maxBytes: 4000000, headers: { "Content-Type": "application/json", "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip" } });
+  let player = null;
+  try { player = JSON.parse(res.body); } catch { player = null; }
+  const details = player && player.videoDetails;
+  if (!details) {
+    const oe = await fixedFetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id));
+    let o = null; try { o = JSON.parse(oe.body); } catch { o = null; }
+    if (o && o.title) {
+      const t = clean(o.title, 300);
+      const text = "Video title: " + t + (o.author_name ? ". Channel: " + clean(o.author_name, 120) : "") + ".";
+      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false };
+    }
+    throw Object.assign(new Error("YouTube did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
+  }
+  const title = clean(details.title, 300);
+  const desc = decodeEntities(String(details.shortDescription || "")).replace(/\s+/g, " ").trim().slice(0, 4000);
+  const author = clean(details.author, 120);
+  const caps = await youtubeCaptions(player);
+  if (!title && !desc && !caps.text) throw Object.assign(new Error(NO_VIDEO_TEXT), { status: 400 });
+  const pieces = [];
+  if (title) pieces.push("Video title: " + title + ".");
+  if (author) pieces.push("Channel: " + author + ".");
+  if (desc) pieces.push("Description: " + desc);
+  if (caps.text) pieces.push("Captions: " + caps.text.slice(0, 5000));
+  const excerpt = pieces.join(" ").slice(0, 9000);
+  const summary = (pieces.filter((p) => !p.startsWith("Captions:")).join(" ") + (caps.text ? " Captions: " + caps.text.slice(0, 400) : "") + " " + caps.note).slice(0, 1400);
+  return { title: "Video: " + (title || id), summary, excerpt, source, requested: source, kind: "video", captions: !!caps.text, captionNote: caps.note };
+}
+
+async function readVimeo(u, source) {
+  const id = vimeoId(u);
+  if (!id) throw Object.assign(new Error("That Vimeo address is not a link to a specific video. Give your AI a link to one video. Nothing was changed."), { status: 400 });
+  const res = await fixedFetch("https://vimeo.com/api/oembed.json?url=" + encodeURIComponent("https://vimeo.com/" + id));
+  let o = null; try { o = JSON.parse(res.body); } catch { o = null; }
+  if (!o || (!o.title && !o.description)) throw Object.assign(new Error("Vimeo did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
+  const title = clean(o.title, 300);
+  const desc = decodeEntities(String(o.description || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 4000);
+  const pieces = [];
+  if (title) pieces.push("Video title: " + title + ".");
+  if (o.author_name) pieces.push("By " + clean(o.author_name, 120) + ".");
+  if (desc) pieces.push("Description: " + desc);
+  const note = "Vimeo captions are not publicly readable here, so the AI read the title and description only.";
+  const text = pieces.join(" ");
+  return { title: "Video: " + (title || id), summary: (text + " " + note).slice(0, 1400), excerpt: text.slice(0, 9000), source, requested: source, kind: "video", captions: false, captionNote: note };
+}
+
+async function readVideo(u, source) {
+  const h = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (h.includes("youtube") || h.includes("youtu.be")) return readYouTube(u, source);
+  if (h.includes("vimeo")) return readVimeo(u, source);
+  throw Object.assign(new Error("This link points straight to a video file. The AI does not download videos, and a video file has no readable title, description, or captions. Give your AI a public video page, such as a YouTube link, or a page with text. Nothing was changed."), { status: 400 });
+}
+
 async function readPublicPage(start) {
   let current = await assertPublicUrl(start);
   const started = current.toString();
   if (isXHost(current.hostname)) return readXPage(current, started);
+  if (isVideoUrl(current)) return readVideo(current, started);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const res = await requestOnce(current);
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -296,10 +422,12 @@ async function readPublicPage(start) {
       if (hop === MAX_REDIRECTS) throw Object.assign(new Error("That page redirected too many times."), { status: 400 });
       current = await assertPublicUrl(new URL(loc, current).toString());
       if (isXHost(current.hostname)) return readXPage(current, started);
+      if (isVideoUrl(current)) return readVideo(current, started);
       continue;
     }
     if (res.status < 200 || res.status >= 300) throw Object.assign(new Error("That page could not be read (status " + res.status + ")."), { status: 400 });
     const type = String(res.headers["content-type"] || "");
+    if (/^(video|audio)//i.test(type)) throw Object.assign(new Error("This link points straight to a video or audio file. The AI does not download videos, and a video file has no readable title, description, or captions. Give your AI a public video page, such as a YouTube link, or a page with text. Nothing was changed."), { status: 400 });
     if (type && !/text\/html|text\/plain|application\/xhtml/i.test(type)) throw Object.assign(new Error("That address is not a readable public page."), { status: 400 });
     const out = summarizeHtml(res.body, current.toString());
     out.requested = started;
@@ -307,6 +435,69 @@ async function readPublicPage(start) {
   }
   throw Object.assign(new Error("That page redirected too many times."), { status: 400 });
 }
+
+
+// ---------- Accounts ----------
+// Free accounts. Passwords are stored only as scrypt hashes. Session tokens are stored only as SHA-256 hashes.
+const cryptoLib = require("crypto");
+let accountsReady = null;
+function ensureAccounts() {
+  if (!accountsReady) {
+    accountsReady = (async () => {
+      await pool.query("create table if not exists accounts (id text primary key, username text unique not null, pass_hash text not null, member_id text unique not null, display_name text not null, progress jsonb not null default '{}'::jsonb, created_at timestamptz not null default now(), updated_at timestamptz not null default now())");
+      await pool.query("create table if not exists account_sessions (token_hash text primary key, account_id text not null references accounts(id) on delete cascade, created_at timestamptz not null default now(), expires_at timestamptz not null)");
+    })().catch((e) => { accountsReady = null; throw e; });
+  }
+  return accountsReady;
+}
+function scryptAsync(password, salt) {
+  return new Promise((resolve, reject) => cryptoLib.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => err ? reject(err) : resolve(key)));
+}
+async function hashPassword(password) {
+  const salt = cryptoLib.randomBytes(16).toString("hex");
+  const key = await scryptAsync(password, salt);
+  return "scrypt$" + salt + "$" + key.toString("hex");
+}
+async function checkPassword(password, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const key = await scryptAsync(password, parts[1]);
+  const want = Buffer.from(parts[2], "hex");
+  return want.length === key.length && cryptoLib.timingSafeEqual(want, key);
+}
+const tokenHash = (t) => cryptoLib.createHash("sha256").update(String(t)).digest("hex");
+async function newSession(accountId) {
+  const token = cryptoLib.randomBytes(32).toString("base64url");
+  await pool.query("delete from account_sessions where expires_at < now()");
+  await pool.query("insert into account_sessions (token_hash, account_id, expires_at) values ($1, $2, now() + interval '180 days')", [tokenHash(token), accountId]);
+  return token;
+}
+async function accountForToken(token) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+  const r = await pool.query("select a.id, a.username, a.member_id, a.display_name, a.progress from account_sessions s join accounts a on a.id = s.account_id where s.token_hash = $1 and s.expires_at > now()", [tokenHash(token)]);
+  return r.rows[0] || null;
+}
+function cleanProgress(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return {};
+  const out = {};
+  for (const k of ["contributed", "tested", "sawResult"]) if (typeof p[k] === "boolean") out[k] = p[k];
+  if (p.lastTest && typeof p.lastTest === "object") { const s = JSON.stringify(p.lastTest); if (s.length <= 6000) out.lastTest = JSON.parse(s); }
+  if (p.lastStudy && typeof p.lastStudy === "object") {
+    const s = p.lastStudy;
+    out.lastStudy = { url: clean(s.url, 2000), title: clean(s.title, 300), summary: clean(s.summary, 1500), message: clean(s.message, 600), actions: Array.isArray(s.actions) ? s.actions.slice(0, 12).map((a) => clean(a, 600)) : [], at: clean(s.at, 40) };
+  }
+  return out;
+}
+async function accountView(a) {
+  const [m, p, ai] = await Promise.all([
+    pool.query("select id, name, joined_at from members where id = $1", [a.member_id]),
+    pool.query("select id, member_id, member_name, instruction_id, text, rule_key, rule_value, created_at from proposals where member_id = $1 or member_id = $2 order by id asc", [a.member_id, a.member_id]),
+    pool.query("select member_id, member_name, ai_name, watches, harm_view, priorities, flag_style, sensitivity, share, updated_at from ais where member_id = $1", [a.member_id]),
+  ]);
+  // Study proposals are written by the member's AI under the member id, so member_id covers them.
+  return { username: a.username, member: { id: a.member_id, name: a.display_name }, joined: m.rows[0] || null, proposals: p.rows, ai: ai.rows[0] || null, progress: a.progress || {} };
+}
+const userOk = (s) => typeof s === "string" && /^[a-z0-9_.-]{3,30}$/.test(s);
 
 const server = http.createServer(async (req, res) => {
   cors(req, res);
@@ -319,6 +510,62 @@ const server = http.createServer(async (req, res) => {
     if (limited(req)) return send(res, 429, { error: "Too many changes in a minute. Try again shortly." });
     const b = await readBody(req);
 
+
+    if (path === "/api/account/signup" || path === "/api/account/login" || path === "/api/account/me" || path === "/api/account/progress" || path === "/api/account/logout") {
+      try { await ensureAccounts(); } catch (e) { console.error("accounts table:", e.message); return send(res, 500, { error: "Accounts are not available right now." }); }
+      if (path === "/api/account/signup") {
+        const username = clean(b.username, 30).toLowerCase();
+        const password = typeof b.password === "string" ? b.password : "";
+        const displayName = clean(b.displayName, 40);
+        if (!userOk(username)) return send(res, 400, { error: "Choose a username of 3 to 30 letters, numbers, dots, dashes, or underscores." });
+        if (password.length < 8 || password.length > 200) return send(res, 400, { error: "Choose a password of at least 8 characters." });
+        if (!displayName) return send(res, 400, { error: "Enter a display name for the Council of One." });
+        const exists = await pool.query("select 1 from accounts where username = $1", [username]);
+        if (exists.rows.length) return send(res, 409, { error: "That username is already taken. Log in instead, or choose another username." });
+        let memberId = idOk(b.memberId) ? b.memberId : null;
+        if (memberId) { const owned = await pool.query("select 1 from accounts where member_id = $1", [memberId]); if (owned.rows.length) memberId = null; }
+        if (!memberId) memberId = "a" + cryptoLib.randomBytes(12).toString("hex");
+        const id = "acct_" + cryptoLib.randomBytes(10).toString("hex");
+        const passHash = await hashPassword(password);
+        try {
+          await pool.query("insert into accounts (id, username, pass_hash, member_id, display_name) values ($1, $2, $3, $4, $5)", [id, username, passHash, memberId, displayName]);
+        } catch (e) { return send(res, 409, { error: "That username is already taken. Log in instead, or choose another username." }); }
+        await pool.query("insert into members (id, name) values ($1, $2) on conflict (id) do update set name = excluded.name", [memberId, displayName]);
+        const token = await newSession(id);
+        const view = await accountView({ username, member_id: memberId, display_name: displayName, progress: {} });
+        return send(res, 200, Object.assign({ token, state: await state() }, view));
+      }
+      if (path === "/api/account/login") {
+        const username = clean(b.username, 30).toLowerCase();
+        const password = typeof b.password === "string" ? b.password : "";
+        const r = await pool.query("select id, username, pass_hash, member_id, display_name, progress from accounts where username = $1", [username]);
+        const a = r.rows[0];
+        const ok = a ? await checkPassword(password, a.pass_hash) : (await hashPassword(password), false);
+        if (!ok) return send(res, 401, { error: "That username and password do not match an account." });
+        await pool.query("insert into members (id, name) values ($1, $2) on conflict (id) do nothing", [a.member_id, a.display_name]);
+        const token = await newSession(a.id);
+        return send(res, 200, Object.assign({ token, state: await state() }, await accountView(a)));
+      }
+      if (path === "/api/account/logout") {
+        if (typeof b.token === "string" && b.token) await pool.query("delete from account_sessions where token_hash = $1", [tokenHash(b.token)]);
+        return send(res, 200, { ok: true });
+      }
+      const a = await accountForToken(b.token);
+      if (!a) return send(res, 401, { error: "Your login has ended. Log in again to load your saved progress." });
+      if (path === "/api/account/progress") {
+        const incoming = cleanProgress(b.progress);
+        const merged = Object.assign({}, a.progress || {}, incoming);
+        const displayName = clean(b.displayName, 40);
+        await pool.query("update accounts set progress = $1::jsonb, display_name = coalesce(nullif($2, ''), display_name), updated_at = now() where id = $3", [JSON.stringify(merged), displayName, a.id]);
+        if (displayName) {
+          await pool.query("update members set name = $1 where id = $2", [displayName, a.member_id]);
+          a.display_name = displayName;
+        }
+        a.progress = merged;
+        return send(res, 200, Object.assign({ ok: true }, await accountView(a)));
+      }
+      return send(res, 200, Object.assign({ state: await state() }, await accountView(a)));
+    }
 
     if (path === "/api/study") {
       const url = clean(b.url, 2000);
