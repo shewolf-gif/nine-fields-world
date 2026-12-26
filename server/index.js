@@ -427,7 +427,7 @@ async function readPublicPage(start) {
     }
     if (res.status < 200 || res.status >= 300) throw Object.assign(new Error("That page could not be read (status " + res.status + ")."), { status: 400 });
     const type = String(res.headers["content-type"] || "");
-    if (/^(video|audio)//i.test(type)) throw Object.assign(new Error("This link points straight to a video or audio file. The AI does not download videos, and a video file has no readable title, description, or captions. Give your AI a public video page, such as a YouTube link, or a page with text. Nothing was changed."), { status: 400 });
+    if (/^(video|audio)\//i.test(type)) throw Object.assign(new Error("This link points straight to a video or audio file. The AI does not download videos, and a video file has no readable title, description, or captions. Give your AI a public video page, such as a YouTube link, or a page with text. Nothing was changed."), { status: 400 });
     if (type && !/text\/html|text\/plain|application\/xhtml/i.test(type)) throw Object.assign(new Error("That address is not a readable public page."), { status: 400 });
     const out = summarizeHtml(res.body, current.toString());
     out.requested = started;
