@@ -372,6 +372,15 @@ async function readYouTube(u, source) {
       probe.push({ c: c.clientName, status: pr.status, play: pj && pj.playabilityStatus && pj.playabilityStatus.status, reason: pj && pj.playabilityStatus && pj.playabilityStatus.reason, details: !!(pj && pj.videoDetails), desc: pj && pj.videoDetails ? String(pj.videoDetails.shortDescription || "").slice(0, 80) : "", caps: !!(pj && pj.captions) });
     }
     const wp = await fixedFetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en" }, maxBytes: 4000000 });
+    {
+      const pi = wp.body.indexOf("ytInitialPlayerResponse");
+      const around = pi >= 0 ? wp.body.slice(pi, pi + 300) : "";
+      const tm = wp.body.match(/<meta name="title" content="([^"]*)"/) || wp.body.match(/<title>([^<]*)<\/title>/);
+      const dm = wp.body.match(/<meta name="description" content="([^"]*)"/);
+      const og = wp.body.match(/<meta property="og:description" content="([^"]*)"/);
+      const sd = wp.body.indexOf("attributedDescription");
+      probe.push({ c: "watchdetail", around, title: tm && tm[1], desc: dm && dm[1], og: og && og[1], attributed: sd >= 0 ? wp.body.slice(sd, sd + 200) : null, play: (wp.body.match(/"status":"([A-Z_]+)"/) || [])[1] });
+    }
     probe.push({ c: "watchpage", status: wp.status, len: wp.body.length, hasPlayer: wp.body.includes("ytInitialPlayerResponse"), hasDesc: wp.body.includes("shortDescription"), captionTracks: wp.body.includes("captionTracks") });
   }
   const res = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: payload, maxBytes: 4000000, headers: { "Content-Type": "application/json", "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip" } });
