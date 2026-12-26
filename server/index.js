@@ -356,6 +356,24 @@ async function readYouTube(u, source) {
   const id = youtubeId(u);
   if (!id) throw Object.assign(new Error("That YouTube address is not a link to a specific video. Give your AI a link to one video, such as https://www.youtube.com/watch?v= followed by the video id. Nothing was changed."), { status: 400 });
   const payload = JSON.stringify({ context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en" } }, videoId: id });
+  const probe = [];
+  {
+    const clients = [
+      { clientName: "IOS", clientVersion: "20.10.4", deviceModel: "iPhone16,2", hl: "en" },
+      { clientName: "WEB_EMBEDDED_PLAYER", clientVersion: "1.20241201.01.00", hl: "en" },
+      { clientName: "TVHTML5", clientVersion: "7.20241201.00.00", hl: "en" },
+      { clientName: "MWEB", clientVersion: "2.20241201.01.00", hl: "en" },
+      { clientName: "ANDROID_VR", clientVersion: "1.60.19", hl: "en" },
+      { clientName: "WEB", clientVersion: "2.20241201.00.00", hl: "en" }
+    ];
+    for (const c of clients) {
+      const pr = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: JSON.stringify({ context: { client: c }, videoId: id }), maxBytes: 4000000, headers: { "Content-Type": "application/json" } });
+      let pj = null; try { pj = JSON.parse(pr.body); } catch {}
+      probe.push({ c: c.clientName, status: pr.status, play: pj && pj.playabilityStatus && pj.playabilityStatus.status, reason: pj && pj.playabilityStatus && pj.playabilityStatus.reason, details: !!(pj && pj.videoDetails), desc: pj && pj.videoDetails ? String(pj.videoDetails.shortDescription || "").slice(0, 80) : "", caps: !!(pj && pj.captions) });
+    }
+    const wp = await fixedFetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en" }, maxBytes: 4000000 });
+    probe.push({ c: "watchpage", status: wp.status, len: wp.body.length, hasPlayer: wp.body.includes("ytInitialPlayerResponse"), hasDesc: wp.body.includes("shortDescription"), captionTracks: wp.body.includes("captionTracks") });
+  }
   const res = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: payload, maxBytes: 4000000, headers: { "Content-Type": "application/json", "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip" } });
   let player = null;
   try { player = JSON.parse(res.body); } catch { player = null; }
@@ -366,7 +384,7 @@ async function readYouTube(u, source) {
     if (o && o.title) {
       const t = clean(o.title, 300);
       const text = "Video title: " + t + (o.author_name ? ". Channel: " + clean(o.author_name, 120) : "") + ".";
-      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false, debug: { status: res.status, err: res.error ? String(res.error.message) : null, len: res.body.length, head: res.body.slice(0, 200), play: (function(){ try { var j = JSON.parse(res.body); return { status: j.playabilityStatus && j.playabilityStatus.status, reason: j.playabilityStatus && j.playabilityStatus.reason, keys: Object.keys(j) }; } catch (e) { return String(e.message); } })(), tail: res.body.slice(-600) } };
+      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false, debug: { probe: probe, status: res.status, err: res.error ? String(res.error.message) : null, len: res.body.length, head: res.body.slice(0, 200), play: (function(){ try { var j = JSON.parse(res.body); return { status: j.playabilityStatus && j.playabilityStatus.status, reason: j.playabilityStatus && j.playabilityStatus.reason, keys: Object.keys(j) }; } catch (e) { return String(e.message); } })(), tail: res.body.slice(-600) } };
     }
     throw Object.assign(new Error("YouTube did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
   }
