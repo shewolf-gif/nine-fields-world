@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nine Fields World Simulation</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121821; --panel2: #18202b; --line: #26313f;
+    --text: #e6edf3; --muted: #93a1b1; --accent: #5cc8ff; --gold: #e0b85a;
+    --ok: #4cc38a; --warn: #e0b85a; --bad: #ef6b6b; --appeal: #b48cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 16px 20px 10px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
+  header h1 span { color: var(--gold); }
+  header p { margin: 0; color: var(--muted); max-width: 900px; }
+  .note { margin: 10px 20px 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 6px; color: var(--muted); background: var(--panel); }
+  main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 14px; padding: 14px 20px 24px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 14px; }
+  .panel:first-child { margin-top: 0; }
+  .panel h2 { margin: 0 0 8px; font-size: 15px; color: var(--text); }
+  .panel h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  canvas#world { width: 100%; height: auto; display: block; background: #0d131b; border-radius: 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #16324a; border-color: #2a5d86; }
+  button.danger { border-color: #6b3030; }
+  select, input[type=number] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; font: inherit; }
+  .day { font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 600; margin-left: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .slider { margin: 8px 0; }
+  .slider label { display: flex; justify-content: space-between; color: var(--text); gap: 8px; }
+  .slider label output { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .slider small { color: var(--muted); display: block; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .toggle { display: flex; gap: 8px; align-items: center; margin: 5px 0; }
+  .choice { margin: 8px 0; }
+  .choice label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .choice small { color: var(--muted); display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; }
+  #log { max-height: 380px; overflow: auto; font-size: 13px; }
+  .ev { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .ev.click { cursor: pointer; }
+  .ev.click:hover { background: var(--panel2); }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; margin-right: 6px; border: 1px solid; }
+  .t-stopped { color: var(--ok); border-color: var(--ok); }
+  .t-appealed { color: var(--appeal); border-color: var(--appeal); }
+  .t-residual { color: var(--bad); border-color: var(--bad); }
+  .t-outside { color: var(--muted); border-color: var(--muted); }
+  .t-open { color: var(--warn); border-color: var(--warn); }
+  .k-deadlock { color: var(--warn); border-color: var(--warn); }
+  .k-recall { color: var(--appeal); border-color: var(--appeal); }
+  .k-appoint { color: var(--accent); border-color: var(--accent); }
+  .k-rules { color: var(--gold); border-color: var(--gold); }
+  #detail { margin-top: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 13px; }
+  #detail ol { margin: 6px 0 0 18px; padding: 0; }
+  #detail li { margin: 2px 0; }
+  .muted { color: var(--muted); }
+  .src { color: var(--gold); font-size: 11px; }
+  .chosen { color: var(--muted); font-size: 11px; }
+  details summary { cursor: pointer; color: var(--accent); }
+  .council-list { margin: 0; padding-left: 18px; }
+  .council-list li { margin: 3px 0; }
+  svg.chart { width: 100%; height: 150px; display: block; }
+  .seats { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seat { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 12px; background: var(--panel2); min-width: 92px; }
+  .seat b { display: block; color: var(--gold); font-weight: 500; }
+  .seat.comp { border-color: #6b3030; }
+  .seat.comp span::after { content: " · compromised"; color: var(--bad); }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Nine Fields</span> World Simulation</h1>
+  <p>An interactive model of Nine Fields participatory democracy. People live in a small voluntary world. Abuse attempts arise, and the nested councils, daily journals, the collective oversight AI, the Council of One veto and exit, appeals, recall, and deadlock rules respond. Change any setting while it runs.</p>
+</header>
+<div class="note">Everything on this page is a <b>model output under stated assumptions</b>. It is not evidence about real people or real institutions, and it does not prove that abuse can be removed. Residual harm is shown as the model produces it and is never forced to zero. Settings marked <span class="src">source</span> follow the shared conversation. Settings marked <span class="chosen">chosen default</span> fill a gap the source left open, and you can change them.</div>
+
+<main>
+  <div>
+    <section class="panel">
+      <canvas id="world" width="900" height="640" aria-label="Map of the simulated world"></canvas>
+      <div class="legend">
+        <span><i style="background:#5cc8ff"></i>Participant (Council of One)</span>
+        <span><i style="background:#4a5563"></i>Not participating (outside the system)</span>
+        <span><i style="background:#b48cff"></i>Minority biasing the collective AI</span>
+        <span><i style="background:#ef6b6b"></i>Harm on record</span>
+        <span><i style="background:#e0b85a"></i>Open case</span>
+        <span>◌ exited</span>
+        <span>◎ holds a higher-council seat</span>
+      </div>
+      <div class="controls">
+        <button id="play" class="primary">Play</button>
+        <button id="step">Step 1 day</button>
+        <button id="step10">Step 10 days</button>
+        <label class="muted">Speed <select id="speed"><option value="900">Slow</option><option value="450" selected>Normal</option><option value="150">Fast</option></select></label>
+        <label class="muted">Seed <input id="seed" type="number" value="9" style="width:80px"></label>
+        <button id="reset">Reset world</button>
+        <span class="day" id="dayLabel">Day 0</span>
+      </div>
+      <div class="controls">
+        <span class="muted">Trigger:</span>
+        <select id="vector"></select>
+        <button id="trigger" class="danger">Abuse attempt</button>
+        <button id="tDeadlock">Deadlock test</button>
+        <button id="tRecall">Recall petition</button>
+        <label class="toggle muted"><input type="checkbox" id="autoAttempts" checked> Attempts also arise on their own</label>
+      </div>
+      <div class="controls">
+        <span class="muted">Presets:</span>
+        <button data-preset="baseline">Baseline</button>
+        <button data-preset="weak">Weak checks</button>
+        <button data-preset="capture">High capture</button>
+        <button data-preset="strong">Strong Council of One</button>
+        <span class="muted" id="presetNote">Presets change settings only. The world keeps running.</span>
+      </div>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Residual over time</h2>
+      <svg class="chart" id="chart" viewBox="0 0 900 150" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><i style="background:#ef6b6b;border-radius:2px"></i>Share of resolved attempts left as residual harm (%)</span><span class="muted">Starts once attempts have resolved.</span></div>
+    </section>
+
+    <section class="panel">
+      <h2>Residual budget by abuse vector</h2>
+      <div class="scroll">
+      <table id="budget">
+        <thead><tr><th>Vector</th><th class="num">Attempts</th><th class="num">Stopped</th><th class="num">Appealed</th><th class="num">Residual</th><th class="num">Outside reach</th><th class="num">Open</th><th class="num">Residual share</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      </div>
+      <p class="muted" style="margin:8px 0 0">Stopped = caught and blocked before harm landed. Appealed = harm landed, then an appeal that ends at the Council of One (veto, exit, or a floor appeal) reversed it. Residual = harm that remains. Outside reach = the target was not participating, so the voluntary system had no standing to act. Residual share = residual ÷ (stopped + appealed + residual), among participants only.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Councils, seats, and rules</h2>
+      <p class="muted" id="govStatus" style="margin:0 0 8px"></p>
+      <h3 style="margin-top:4px">Council of Nine (writes rules, rotates)</h3>
+      <div class="seats" id="seats9"></div>
+      <h3>Councils Two to Eight (one seat shown per council)</h3>
+      <div class="seats" id="seatsLower"></div>
+      <div class="scroll" style="margin-top:10px">
+      <table id="govTable"><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Event log</h2>
+      <p class="muted" style="margin:0 0 6px">Select an abuse case to see how each layer responded. Governance events (rules, deadlock, recall, appointment, appeals) are logged here too.</p>
+      <div id="log"></div>
+      <div id="detail" class="muted">No event selected.</div>
+    </section>
+  </div>
+
+  <div>
+    <section class="panel">
+      <h2>Adjust the world</h2>
+      <p class="muted" style="margin:0 0 6px">Every control takes effect while the simulation runs.</p>
+
+      <h3>People and attempts</h3>
+      <div id="slidersMain"></div>
+      <h3>Council checks</h3>
+      <div id="slidersChecks"></div>
+      <label class="toggle"><input type="checkbox" id="mJournals" checked> Journals and assessments feed local AIs</label>
+      <label class="toggle"><input type="checkbox" id="mAI" checked> Collective oversight AI (made from local AIs)</label>
+      <label class="toggle"><input type="checkbox" id="mSeparation" checked> Rule-writing kept apart from rule-application <span class="src">source</span></label>
+
+      <h3>Council of Nine: rules, rotation, deadlock</h3>
+      <div id="slidersNine"></div>
+      <div id="choicesNine"></div>
+
+      <h3>Appointment and recall</h3>
+      <div id="choicesAppoint"></div>
+      <div id="slidersRecall"></div>
+      <label class="toggle"><input type="checkbox" id="mRecall" checked> Council of One can recall higher-council members</label>
+
+      <h3>Appeals</h3>
+      <label class="toggle"><input type="checkbox" id="mAppeal" checked> Appeals allowed</label>
+      <label class="toggle"><input type="checkbox" id="mVeto" checked> Council of One veto <span class="src">source</span></label>
+      <label class="toggle"><input type="checkbox" id="mExit" checked> Exit, and exit as a detection signal <span class="src">source</span></label>
+      <label class="toggle"><input type="checkbox" id="mFloor" checked> Floor appeal to the Council of One</label>
+      <div id="choicesAppeal"></div>
+      <div id="slidersAppeal"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Councils in this world</h2>
+      <ol class="council-list" id="councils"></ol>
+    </section>
+
+    <section class="panel">
+      <h2>Stress test: minority capture</h2>
+      <p class="muted" style="margin:0 0 6px">Runs 3 fresh worlds of 300 days each at every minority size, using the current settings for everything else and the current seed. Rows are model runs.</p>
+      <button id="sweep">Run sweep</button>
+      <div class="scroll"><table id="sweepTable" style="margin-top:8px"><thead><tr><th>Minority</th><th class="num">Attempts</th><th class="num">Stopped</th><th class="num">Appealed</th><th class="num">Residual</th><th class="num">Residual share</th><th class="num">Deadlocks</th><th class="num">Recalls</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>Compare presets</h2>
+      <p class="muted" style="margin:0 0 6px">Runs each preset from the same seed for 300 days, so the presets can be compared side by side.</p>
+      <button id="compare">Compare presets</button>
+      <div class="scroll"><table id="compareTable" style="margin-top:8px"><thead><tr><th>Preset</th><th class="num">Attempts</th><th class="num">Stopped</th><th class="num">Appealed</th><th class="num">Residual</th><th class="num">Residual share</th><th class="num">Deadlocks</th><th class="num">Recalls</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>How the model works, and what was assumed</h2>
+      <details open><summary>Daily cycle</summary>
+        <ol class="council-list">
+          <li>Participants record journals and assessments (learning, purpose, health). Their local AI reads them.</li>
+          <li>Abuse attempts arise on their own or when you trigger one.</li>
+          <li>Councils 2 and 3, closest to the person, look for harm in journals. Hiding harm and favors weaken this.</li>
+          <li>The collective AI, assembled from participating local AIs, adds a signal. Its strength follows participation and alignment, and falls when a minority biases it.</li>
+          <li>Councils 4, 5 and 6 oversee and double-check implementation.</li>
+          <li>Councils 7 and 8, with the collective AI, apply the rules. Council 8 cross-checks with regulation, investigation, analysis and resolution.</li>
+          <li>If harm landed, the harmed person can appeal within the appeal window. Appeals end at the Council of One and higher councils cannot close them.</li>
+          <li>The Council of Nine votes on rule proposals. If it cannot reach the agreement threshold within the deadlock limit, the deadlock rule decides.</li>
+          <li>Harmed participants can start a recall petition against the higher-council member behind the harm. If enough of the Council of One signs, the member is removed and the seat is filled again.</li>
+        </ol>
+      </details>
+      <details><summary>Rules chosen where the source model was incomplete</summary>
+        <ul class="council-list" id="assumptions"></ul>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  var FIELDS = ["Philosophy", "Security", "Medical", "Education", "Environment", "Architecture", "Technology", "Textiles", "Anthropology"];
+  var FIELD_Q = ["Is it just?", "Protects life and liberty", "Care and consent", "Always the student", "Land and living systems", "Spaces people live in", "Knowledge and tools", "Making and materials", "Cultures and peoples"];
+  var NAMES = ["Ari","Ben","Cleo","Dana","Eli","Faye","Gus","Hana","Ira","Jules","Kai","Lena","Milo","Nia","Omar","Pia","Quin","Rae","Sol","Tess","Uma","Vik","Wren","Xia","Yuri","Zed","Ada","Bo","Cy","Dee","Em","Fox","Gem","Hal","Io","Jo","Kit","Lou","Max","Ned","Ola","Pip","Remy","Sky","Taj","Val","Wes","Zia","Ash","Bay","Cove","Dell","Echo","Fern","Glen","Hope","Indy","Jade","Koa","Lux","Moss","Noor","Oak","Penn","Rio","Sage","True","Vale","Wolf","Zen","Lake","Brook","Lane","Reed","Shaw","Tate"];
+
+  var VECTORS = {
+    hiding:      { name: "Hiding harm", conceal: 0.55, journalHit: 0.55, desc: "A council member buries or edits evidence." },
+    favors:      { name: "Favors", conceal: 0.40, journalHit: 0.25, desc: "Support is traded for another field's support." },
+    capture:     { name: "Rule capture", conceal: 0.35, journalHit: 0.10, desc: "A small group tries to write or interpret the rights rules in its favor." },
+    surveillance:{ name: "Surveillance overreach", conceal: 0.45, journalHit: 0.30, desc: "Security watches people beyond protecting life and liberty." },
+    selective:   { name: "Selective enforcement", conceal: 0.35, journalHit: 0.35, desc: "Rules are applied to some people and not others." },
+    diversion:   { name: "Resource diversion", conceal: 0.30, journalHit: 0.20, desc: "Provision meant for people is steered elsewhere." },
+    suppression: { name: "Information suppression", conceal: 0.60, journalHit: 0.30, desc: "Records or knowledge are withheld." },
+    dueprocess:  { name: "Due process denial", conceal: 0.25, journalHit: 0.50, desc: "A coercive action without review or a recorded evaluation." },
+    emergency:   { name: "Emergency power abuse", conceal: 0.20, journalHit: 0.40, desc: "Emergency powers used past their purpose." },
+    novel:       { name: "Novel vector", conceal: 0.50, journalHit: 0.30, blind: 0.25, desc: "A kind of abuse nobody has named yet." }
+  };
+  var VKEYS = Object.keys(VECTORS);
+
+  var COUNCILS = [
+    ["Council of One", "Every participant, each a self-ruler. Keeps journals, personalizes a local AI, holds the veto and the right to exit, hears appeals, and can recall higher-council members. Does not rotate."],
+    ["Council of Two", "Reviews the work of Council of Three: is the person learning, is their role helping, is their health protected?"],
+    ["Council of Three", "Closest to the person: education, purpose and daily life, health."],
+    ["Council of Four", "Oversight of implementation: investigation, analysis, regulation, resolution."],
+    ["Council of Five", "Application: procedure, development, provision, integration, maintenance."],
+    ["Council of Six", "Double-checks implementation: discussion, behavior, data."],
+    ["Council of Seven", "Prepares decisions and applies the rules with Council of Eight and the collective AI."],
+    ["Council of Eight", "Checks power: each field applies regulation, investigation, analysis and resolution to the others. Applies rules; does not write them."],
+    ["Council of Nine", "Nine lenses, one per field. Writes and amends the rules. The only council that rotates."]
+  ];
+
+  var ASSUMPTIONS = [
+    "The world has 72 people in 9 field districts, 8 per field. Districts are a visual grouping; every person is a member of the Council of One.",
+    "Each council layer detects an attempt with a probability built from layer strengths, reviewer error, attacker skill, and the attempt's concealment. The default strengths are chosen assumptions, not measurements, and each is a slider.",
+    "Layers review in sequence. A shared blind spot can make all layers miss the same attempt.",
+    "Collective AI strength = participation × (0.35 + 0.65 × alignment) × (1 − 1.6 × minority share among contributors).",
+    "The source says the Council of Nine needs unanimous approval and rotates frequently (monthly in some statements). The agreement threshold (default 9 of 9) and rotation length (default 30 days) are adjustable.",
+    "Deadlock: the source asks for a rule but does not give one. Default: if the Council of Nine has not agreed within 7 days, the proposal goes to the Council of One, and a majority of participating members decides. Alternatives: keep the current rules, or pause and send it to Council of Eight.",
+    "Rule proposals: every 10 days the Council of Nine considers a proposal (adjustable). A proposal is harmful with a chance that rises with minority capture and with compromised seats. This proposal process is a chosen addition so deadlock can be observed.",
+    "Appointment: the source does not say how higher-council members are chosen. Default: sortition, a random draw by lot among participants. Alternatives: selection by the higher councils, or volunteers who step forward.",
+    "Councils Two to Eight do not rotate. Each is shown with one seat. A seat is refilled only when its holder is recalled or leaves.",
+    "Recall: the source asks for exact steps but does not give them. Default: harmed participants start a petition, and the member is removed if at least 20% of participating Council of One members sign within 5 days. Higher councils cannot block it. A recalled person cannot be appointed again.",
+    "Compromised members: a seat holder tied to the minority sides with abuse. They weaken the checks of the council they sit on and vote for harmful proposals.",
+    "Appeals: the source says the appeal path ends at the Council of One and cannot be closed by the body being appealed. Defaults: a 3-day appeal window, and three routes in order: Council of One veto, exit signal, then a floor appeal. Each route's chance is adjustable.",
+    "People who do not participate are outside the voluntary system. An attempt against them is logged as outside reach, not as stopped.",
+    "While a captured rule set is in place, Councils 7 and 8 detect other abuse less often."
+  ];
+
+  var DEFAULTS = {
+    participation: 0.80, alignment: 0.75, minority: 0.05, skill: 0.55, error: 0.08, blind: 0.10, rate: 0.35,
+    s23: 0.55, sAI: 0.70, s456: 0.50, s78: 0.72,
+    journals: true, ai: true, separation: true, auto: true,
+    rotationLen: 30, agree: 9, proposalEvery: 10, deadlockLimit: 7, deadlockRule: "councilone", dissent: 0.10,
+    appoint: "lot", recall: true, recallThreshold: 0.20, recallWindow: 5,
+    appeal: true, veto: true, exit: true, floor: true, appealWindow: 3, appealOrder: "veto-first",
+    vetoStrength: 0.55, exitStrength: 0.45, floorStrength: 0.50
+  };
+  var settings = Object.assign({}, DEFAULTS);
+
+  var PRESETS = {
+    baseline: { name: "Baseline", set: {} },
+    weak: { name: "Weak checks", set: { s23: 0.25, sAI: 0.30, s456: 0.20, s78: 0.30, journals: false, vetoStrength: 0.30, floorStrength: 0.25, recall: false, deadlockRule: "statusquo" } },
+    capture: { name: "High capture", set: { minority: 0.40, participation: 0.60, alignment: 0.50, appoint: "councils", skill: 0.75, recallThreshold: 0.40 } },
+    strong: { name: "Strong Council of One", set: { participation: 0.95, alignment: 0.90, minority: 0.02, recallThreshold: 0.10, vetoStrength: 0.75, floorStrength: 0.70, appealWindow: 5 } }
+  };
+
+  // ---------- world ----------
+  function makeWorld(seed) {
+    var rng = mulberry32(seed * 7919 + 17);
+    var people = [];
+    for (var i = 0; i < 72; i++) {
+      var f = Math.floor(i / 8), k = i % 8;
+      var col = f % 3, row = Math.floor(f / 3);
+      var cx = 150 + col * 300, cy = 110 + row * 195;
+      var ang = (k / 8) * Math.PI * 2 + rng() * 0.3;
+      var rad = 52 + rng() * 18;
+      people.push({ id: i, name: NAMES[i % NAMES.length], field: f, x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad * 0.8,
+        participating: true, minority: false, exited: false, harm: 0, journal: 0.5, flash: 0, barred: false });
+    }
+    var w = { seed: seed, rng: rng, day: 0, people: people, cases: [], log: [], history: [], nextId: 1, nextGov: 1,
+      rotationDay: settings.rotationLen, capturedUntil: 0, seats9: [], seatsLower: [], proposal: null, nextProposal: settings.proposalEvery,
+      petitions: [], counts: {},
+      gov: { proposals: 0, passed: 0, rejected: 0, deadlocks: 0, harmfulPassed: 0, protectivePassed: 0, recallsStarted: 0, recallsPassed: 0, recallsFailed: 0, appointments: 0, appealsFiled: 0, appealsWon: 0, rotations: 0 } };
+    VKEYS.forEach(function (v) { w.counts[v] = { attempts: 0, stopped: 0, appealed: 0, residual: 0, outside: 0, open: 0 }; });
+    assignRoles(w);
+    for (var s = 0; s < 9; s++) w.seats9.push(appoint(w, "Council of Nine", s, true));
+    for (var c = 2; c <= 8; c++) w.seatsLower.push(appoint(w, "Council " + ["", "", "of Two", "of Three", "of Four", "of Five", "of Six", "of Seven", "of Eight"][c], -1, true));
+    return w;
+  }
+
+  function assignRoles(w) {
+    var idx = w.people.map(function (p) { return p.id; });
+    for (var i = idx.length - 1; i > 0; i--) { var j = Math.floor(w.rng() * (i + 1)); var t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+    var nMinor = Math.round(settings.minority * 72);
+    var nPart = Math.round(settings.participation * 72);
+    if (nMinor > nPart) nMinor = nPart;
+    w.people.forEach(function (p) { p.participating = false; p.minority = false; });
+    for (var a = 0; a < nPart; a++) w.people[idx[a]].participating = true;
+    for (var b = 0; b < nMinor; b++) w.people[idx[b]].minority = true;
+    // seat holders who stopped participating or exited give up the seat
+    w.seats9.concat(w.seatsLower).forEach(function (seat) {
+      if (seat.person == null) return;
+      var p = w.people[seat.person];
+      if (!p.participating || p.exited) {
+        govLog(w, "appoint", seat.council + ": " + p.name + " no longer takes part, so the seat is filled again.");
+        seat.person = null;
+      }
+    });
+    refillEmpty(w);
+  }
+
+  function pick(w, arr) { return arr[Math.floor(w.rng() * arr.length)]; }
+
+  function seated(w) {
+    var ids = {};
+    w.seats9.concat(w.seatsLower).forEach(function (s) { if (s.person != null) ids[s.person] = true; });
+    return ids;
+  }
+
+  function appoint(w, council, field, initial) {
+    var seat = { council: council, field: field, person: null, since: w.day };
+    var taken = seated(w);
+    var pool = w.people.filter(function (p) { return p.participating && !p.exited && !p.barred && !taken[p.id]; });
+    if (field >= 0) { var same = pool.filter(function (p) { return p.field === field; }); if (same.length) pool = same; }
+    if (!pool.length) pool = w.people.filter(function (p) { return p.participating && !p.exited && !taken[p.id]; });
+    if (!pool.length) return seat;
+    var chosen;
+    var how;
+    if (settings.appoint === "lot") { chosen = pick(w, pool); how = "drawn by lot"; }
+    else if (settings.appoint === "councils") {
+      // higher councils choose; the minority steers the choice toward its own people
+      var mins = pool.filter(function (p) { return p.minority; });
+      if (mins.length && w.rng() < Math.min(0.9, settings.minority * 2)) { chosen = pick(w, mins); }
+      else chosen = pick(w, pool);
+      how = "selected by the higher councils";
+    } else {
+      // volunteers: minority members step forward more eagerly
+      var weights = pool.map(function (p) { return p.minority ? 3 : 1; });
+      var total = weights.reduce(function (a, b) { return a + b; }, 0);
+      var r = w.rng() * total, idx = 0;
+      while (idx < pool.length - 1 && r > weights[idx]) { r -= weights[idx]; idx++; }
+      chosen = pool[idx];
+      how = "filled by a volunteer";
+    }
+    seat.person = chosen.id; seat.since = w.day;
+    w.gov.appointments++;
+    if (!initial) govLog(w, "appoint", council + " seat " + how + ": " + chosen.name + " (" + FIELDS[chosen.field] + ").");
+    return seat;
+  }
+
+  function refillEmpty(w) {
+    w.seats9.forEach(function (seat, i) { if (seat.person == null) w.seats9[i] = appoint(w, "Council of Nine", seat.field, false); });
+    w.seatsLower.forEach(function (seat, i) { if (seat.person == null) w.seatsLower[i] = appoint(w, seat.council, -1, false); });
+  }
+
+  function compromisedShare(w, seats) {
+    var filled = seats.filter(function (s) { return s.person != null; });
+    if (!filled.length) return 0;
+    return filled.filter(function (s) { return w.people[s.person].minority; }).length / filled.length;
+  }
+
+  function govLog(w, kind, text) {
+    w.log.unshift({ gov: true, id: "g" + (w.nextGov++), day: w.day, kind: kind, text: "Day " + w.day + ": " + text });
+    if (w.log.length > 300) w.log.length = 300;
+  }
+
+  function collectiveStrength(w) {
+    if (!settings.ai) return 0;
+    var contrib = w.people.filter(function (p) { return p.participating && !p.exited; });
+    if (!contrib.length) return 0;
+    var minor = contrib.filter(function (p) { return p.minority; }).length;
+    var share = minor / contrib.length;
+    var base = settings.participation * (0.35 + 0.65 * settings.alignment);
+    var bias = 1 - 1.6 * share;
+    return settings.sAI * base * bias;
+  }
+
+  function startCase(w, vector, forced) {
+    var v = VECTORS[vector];
+    var pool = w.people.filter(function (p) { return !p.exited; });
+    if (!pool.length) return null;
+    var target = pick(w, pool);
+    var actors = w.people.filter(function (p) { return p.id !== target.id && !p.exited; });
+    // council-type abuse is often done by a seat holder
+    var holders = seated(w);
+    var seatActors = actors.filter(function (p) { return holders[p.id]; });
+    var actor = (v === VECTORS.capture || vector === "hiding" || vector === "favors" || v.conceal < 0.3) && seatActors.length && w.rng() < 0.7 ? pick(w, seatActors) : pick(w, actors);
+    var c = { id: w.nextId++, day: w.day, vector: vector, target: target.id, actor: actor.id, stage: 0, status: "open",
+      harmLanded: false, steps: [], detectedBy: null, forced: !!forced, resolveDay: null, journalSignal: 0, aiSignal: 0, harmDay: null, appealLog: [] };
+    c.steps.push("Day " + w.day + ": " + v.name + " attempt by " + actor.name + " (" + FIELDS[actor.field] + ")" + (holders[actor.id] ? ", a higher-council seat holder," : "") + " against " + target.name + " (" + FIELDS[target.field] + ")." + (forced ? " Triggered by you." : ""));
+    w.cases.push(c);
+    w.counts[vector].attempts++;
+    if (!target.participating) {
+      c.status = "outside"; c.resolveDay = w.day;
+      c.steps.push(target.name + " is not participating. The model is voluntary, so the councils have no standing here. Logged as outside reach.");
+      w.counts[vector].outside++;
+      target.harm += 1;
+      logEvent(w, c);
+      return c;
+    }
+    w.counts[vector].open++;
+    target.flash = 3;
+    return c;
+  }
+
+  function detectChance(w, c, strength, extra) {
+    var v = VECTORS[c.vector];
+    var vis = (1 - v.conceal * settings.skill) * (1 - settings.error);
+    var p = strength * vis * (extra == null ? 1 : extra);
+    return Math.max(0, Math.min(0.98, p));
+  }
+
+  function blindSpot(w, c) {
+    var v = VECTORS[c.vector];
+    return Math.min(0.9, settings.blind + (v.blind || 0));
+  }
+
+  function advanceCase(w, c) {
+    var v = VECTORS[c.vector];
+    var target = w.people[c.target];
+    var blind = w.rng() < blindSpot(w, c);
+    c.stage++;
+    if (c.stage === 1) {
+      var journal = 0;
+      if (settings.journals && target.participating) journal = target.journal * (1 - v.journalHit) * (c.vector === "hiding" ? 0.6 : 1);
+      c.journalSignal = journal;
+      var lowerComp = compromisedShare(w, w.seatsLower.slice(0, 2));
+      var p = detectChance(w, c, settings.s23 * (1 - 0.6 * lowerComp), 0.35 + 0.65 * journal + (settings.journals ? 0 : -0.2));
+      if (!settings.journals) c.steps.push("Journals are off, so Councils 2 and 3 have little of the person's own record to review.");
+      if (blind) { c.steps.push("Councils 2 and 3 review " + target.name + "'s journals, but share a blind spot on this attempt."); return; }
+      if (w.rng() < p) stopCase(w, c, "Councils 2 and 3", "noticed the harm in " + target.name + "'s journal and daily record");
+      else c.steps.push("Councils 2 and 3 reviewed the journals and did not catch it" + (v.journalHit > 0.4 ? " (the evidence was weak or altered)." : "."));
+      return;
+    }
+    if (c.stage === 2) {
+      var cs = collectiveStrength(w);
+      c.aiSignal = cs;
+      if (!settings.ai) { c.steps.push("Collective oversight AI is off."); return; }
+      if (cs <= 0) { c.steps.push("The collective AI signal is biased by the minority" + (cs < 0 ? " and works against detection." : ".")); c.aiSignal = cs; return; }
+      if (blind) { c.steps.push("The collective AI, built from participants' local AIs, shares the blind spot."); return; }
+      var pa = detectChance(w, c, cs, 0.5 + 0.5 * (settings.journals ? target.journal : 0.3));
+      if (w.rng() < pa) stopCase(w, c, "Collective oversight AI", "flagged the attempt from local AI summaries");
+      else c.steps.push("The collective AI did not raise a flag (signal strength " + cs.toFixed(2) + ").");
+      return;
+    }
+    if (c.stage === 3) {
+      if (blind) { c.steps.push("Councils 4, 5 and 6 checked implementation and shared the blind spot."); return; }
+      var midComp = compromisedShare(w, w.seatsLower.slice(2, 5));
+      var p3 = detectChance(w, c, settings.s456 * (1 - 0.6 * midComp), c.vector === "diversion" || c.vector === "favors" ? 1.15 : 1);
+      if (w.rng() < p3) stopCase(w, c, "Councils 4, 5 and 6", "caught it while overseeing and double-checking implementation");
+      else c.steps.push("Councils 4, 5 and 6 did not catch it during implementation checks.");
+      return;
+    }
+    if (c.stage === 4) {
+      if (w.day < w.capturedUntil && c.vector !== "capture") c.steps.push("A captured rule set is in place, so the rules Councils 7 and 8 apply are weaker against this attempt.");
+      if (c.vector === "capture" && !settings.separation) {
+        c.steps.push("Rule-writing and rule-application are not separated, so the group behind the capture applies its own rule. Councils 7 and 8 do not get an independent check.");
+        landHarm(w, c);
+        return;
+      }
+      if (blind) { c.steps.push("Councils 7 and 8 applied the rules and shared the blind spot."); landHarm(w, c); return; }
+      var extra = 1;
+      if (c.vector === "capture") extra = settings.separation ? 1.1 : 0.3;
+      var aiHelp = settings.ai && c.aiSignal > 0 ? 1 + 0.15 * c.aiSignal : 1;
+      if (w.day < w.capturedUntil && c.vector !== "capture") extra *= 0.6;
+      var topComp = compromisedShare(w, w.seatsLower.slice(5, 7));
+      var p4 = detectChance(w, c, settings.s78 * aiHelp * (1 - 0.6 * topComp), extra);
+      if (w.rng() < p4) stopCase(w, c, "Councils 7 and 8", "applied the rules" + (settings.ai && c.aiSignal > 0 ? " with the collective AI" : "") + " and blocked it" + (c.vector === "capture" && settings.separation ? "; the rule-writers could not apply their own rule" : ""));
+      else { c.steps.push("Councils 7 and 8 applied the rules and did not block it."); landHarm(w, c); }
+      return;
+    }
+    if (c.stage >= 5 && c.harmLanded) {
+      var waited = w.day - c.harmDay;
+      if (!settings.appeal) { c.steps.push("Appeals are turned off."); residual(w, c); return; }
+      if (waited < settings.appealWindow) { return; } // appeal window still open
+      appeal(w, c);
+      return;
+    }
+  }
+
+  function stopCase(w, c, by, how) {
+    c.status = "stopped"; c.detectedBy = by; c.resolveDay = w.day;
+    c.steps.push(by + " " + how + ". Stopped before harm landed.");
+    w.counts[c.vector].stopped++; w.counts[c.vector].open--;
+    logEvent(w, c);
+  }
+
+  function landHarm(w, c) {
+    var target = w.people[c.target];
+    c.harmLanded = true;
+    c.harmDay = w.day;
+    target.harm += 1;
+    target.flash = 3;
+    c.steps.push("Harm landed on " + target.name + ".");
+    if (c.vector === "capture") {
+      w.capturedUntil = w.rotationDay;
+      c.steps.push("The captured rule stays in place until the Council of Nine rotates on day " + w.rotationDay + ".");
+    }
+    maybePetition(w, c);
+    if (!settings.appeal || (!settings.veto && !settings.exit && !settings.floor)) {
+      c.steps.push(settings.appeal ? "No appeal route is turned on." : "Appeals are turned off.");
+      residual(w, c);
+    } else {
+      w.gov.appealsFiled++;
+      c.steps.push(target.name + " files an appeal. The appeal window is " + settings.appealWindow + " day" + (settings.appealWindow === 1 ? "" : "s") + ", and it ends at the Council of One.");
+    }
+  }
+
+  function appeal(w, c) {
+    var target = w.people[c.target];
+    var record = 0.5 + 0.3 * (settings.journals ? c.journalSignal : 0) + 0.2 * Math.max(0, c.aiSignal);
+    if (c.aiSignal < 0) record -= 0.15;
+    var routes = settings.appealOrder === "exit-first" ? ["exit", "veto", "floor"] : settings.appealOrder === "floor-first" ? ["floor", "veto", "exit"] : ["veto", "exit", "floor"];
+    for (var i = 0; i < routes.length; i++) {
+      var r = routes[i];
+      if (r === "veto" && settings.veto) {
+        var pv = Math.max(0.05, Math.min(0.95, settings.vetoStrength * record + 0.15));
+        if (w.rng() < pv) return appealWon(w, c, "Council of One veto", target.name + " and other Council of One members used the veto. Higher councils could not close it. The decision was reversed.");
+        c.steps.push("The Council of One veto was raised but the review did not reverse the harm (record strength " + record.toFixed(2) + ").");
+      }
+      if (r === "exit" && settings.exit) {
+        var pe = Math.max(0.05, Math.min(0.9, settings.exitStrength + 0.2 * record));
+        var leaves = w.rng() < 0.6;
+        if (w.rng() < pe) {
+          if (leaves) { target.exited = true; vacateIfSeated(w, target); }
+          return appealWon(w, c, "Exit signal", target.name + (leaves ? " exited." : " threatened to exit.") + " The exit fed Council of Eight's investigative check, which reopened the case and reversed it.");
+        }
+        if (leaves && w.rng() < 0.5) { target.exited = true; vacateIfSeated(w, target); c.steps.push(target.name + " exited. The harm was not reversed."); }
+        else c.steps.push("Exit did not trigger a successful review.");
+      }
+      if (r === "floor" && settings.floor) {
+        var supporters = w.people.filter(function (p) { return p.participating && !p.exited && !p.minority; }).length;
+        var share = supporters / 72;
+        var pf = Math.max(0.03, Math.min(0.9, settings.floorStrength * (0.4 + share) * (0.6 + 0.4 * record)));
+        if (w.rng() < pf) return appealWon(w, c, "Floor appeal", "The appeal reached the Council of One as a whole. Participating members reviewed it and reversed the decision.");
+        c.steps.push("The floor appeal reached the Council of One, but it did not reverse the harm.");
+      }
+    }
+    c.steps.push("The appeal window closed without a reversal.");
+    residual(w, c);
+  }
+
+  function appealWon(w, c, by, text) {
+    var target = w.people[c.target];
+    c.status = "appealed"; c.resolveDay = w.day; c.detectedBy = by;
+    target.harm = Math.max(0, target.harm - 1);
+    c.steps.push(text);
+    if (c.vector === "capture" && w.day < w.capturedUntil) { w.capturedUntil = 0; c.steps.push("The appeal also reset the captured rules."); }
+    w.counts[c.vector].appealed++; w.counts[c.vector].open--;
+    w.gov.appealsWon++;
+    logEvent(w, c);
+  }
+
+  function residual(w, c) {
+    c.status = "residual"; c.resolveDay = w.day;
+    c.steps.push("Harm remains. Counted as residual.");
+    w.counts[c.vector].residual++; w.counts[c.vector].open--;
+    logEvent(w, c);
+  }
+
+  function logEvent(w, c) {
+    w.log.unshift(c);
+    if (w.log.length > 300) w.log.length = 300;
+  }
+
+  function vacateIfSeated(w, p) {
+    w.seats9.concat(w.seatsLower).forEach(function (s) { if (s.person === p.id) { s.person = null; govLog(w, "appoint", s.council + ": " + p.name + " left, so the seat is filled again."); } });
+    refillEmpty(w);
+  }
+
+  // ---------- recall ----------
+  function seatOf(w, personId) {
+    var all = w.seats9.concat(w.seatsLower);
+    for (var i = 0; i < all.length; i++) if (all[i].person === personId) return all[i];
+    return null;
+  }
+
+  function maybePetition(w, c, forced) {
+    if (!settings.recall) return;
+    var seat = seatOf(w, c.actor);
+    if (!seat) return;
+    if (!forced && w.rng() > 0.6) return;
+    if (w.petitions.some(function (p) { return p.seat === seat; })) return;
+    w.petitions.push({ seat: seat, person: c.actor, start: w.day, reason: VECTORS[c.vector].name.toLowerCase() });
+    w.gov.recallsStarted++;
+    govLog(w, "recall", "Recall petition started against " + w.people[c.actor].name + " (" + seat.council + ") after " + VECTORS[c.vector].name.toLowerCase() + " harmed " + w.people[c.target].name + ". It needs " + Math.round(settings.recallThreshold * 100) + "% of participating Council of One members within " + settings.recallWindow + " days.");
+  }
+
+  function forcePetition(w) {
+    var all = w.seats9.concat(w.seatsLower).filter(function (s) { return s.person != null; });
+    if (!all.length) return;
+    var comp = all.filter(function (s) { return w.people[s.person].minority; });
+    var seat = comp.length ? pick(w, comp) : pick(w, all);
+    if (w.petitions.some(function (p) { return p.seat === seat; })) return;
+    var target = pick(w, w.people.filter(function (p) { return p.id !== seat.person; }));
+    w.petitions.push({ seat: seat, person: seat.person, start: w.day, reason: "a recall petition you started" });
+    w.gov.recallsStarted++;
+    govLog(w, "recall", "Recall petition started against " + w.people[seat.person].name + " (" + seat.council + "), started by you. It needs " + Math.round(settings.recallThreshold * 100) + "% of participating Council of One members within " + settings.recallWindow + " days.");
+  }
+
+  function resolvePetitions(w) {
+    var keep = [];
+    w.petitions.forEach(function (pt) {
+      if (w.day - pt.start < settings.recallWindow) { keep.push(pt); return; }
+      var parts = w.people.filter(function (p) { return p.participating && !p.exited; });
+      var person = w.people[pt.person];
+      if (pt.seat.person !== pt.person) { govLog(w, "recall", "Recall petition against " + person.name + " ended because they no longer hold the seat."); return; }
+      var comp = person.minority;
+      // signers: honest participants sign more readily when the member is compromised and when journals are on
+      var signRate = (comp ? 0.75 : 0.25) * (settings.journals ? 1 : 0.7) * (0.6 + 0.4 * settings.alignment);
+      var signers = parts.filter(function (p) { return !p.minority && w.rng() < signRate; }).length;
+      var share = parts.length ? signers / parts.length : 0;
+      if (!settings.recall) { govLog(w, "recall", "Recall is turned off, so the petition against " + person.name + " cannot proceed."); w.gov.recallsFailed++; return; }
+      if (share >= settings.recallThreshold) {
+        w.gov.recallsPassed++;
+        person.barred = true;
+        govLog(w, "recall", "Recall passed: " + (Math.floor(share * 1000) / 10) + "% of participating Council of One members signed against " + person.name + " (" + pt.seat.council + "), above the " + Math.round(settings.recallThreshold * 100) + "% threshold. " + person.name + " is removed. Higher councils could not block it.");
+        pt.seat.person = null;
+        refillEmpty(w);
+      } else {
+        w.gov.recallsFailed++;
+        govLog(w, "recall", "Recall failed: " + (Math.floor(share * 1000) / 10) + "% of participating Council of One members signed against " + person.name + " (" + pt.seat.council + "), below the " + Math.round(settings.recallThreshold * 100) + "% threshold. " + person.name + " keeps the seat.");
+      }
+    });
+    w.petitions = keep;
+  }
+
+  // ---------- Council of Nine proposals, rotation, deadlock ----------
+  function startProposal(w, forcedDeadlock) {
+    var comp = compromisedShare(w, w.seats9);
+    var harmfulChance = Math.min(0.9, 0.15 + settings.minority * 0.8 + comp * 0.4);
+    var harmful = forcedDeadlock ? true : w.rng() < harmfulChance;
+    var pr = { start: w.day, harmful: harmful, yes: 0, rounds: 0, forced: !!forcedDeadlock };
+    w.proposal = pr;
+    w.gov.proposals++;
+    govLog(w, "rules", "The Council of Nine takes up a " + (harmful ? "harmful" : "protective") + " rule proposal" + (forcedDeadlock ? " (deadlock test started by you)" : "") + ". It needs " + settings.agree + " of 9 votes.");
+    voteProposal(w);
+  }
+
+  function voteProposal(w) {
+    var pr = w.proposal;
+    if (!pr) return;
+    pr.rounds++;
+    var yes = 0;
+    w.seats9.forEach(function (s) {
+      if (s.person == null) return;
+      var comp = w.people[s.person].minority;
+      var pYes;
+      if (pr.harmful) pYes = comp ? 0.9 : 0.12;
+      else pYes = comp ? 0.35 : 0.85;
+      if (pr.forced) pYes = 0.5; // deadlock test: split the council on purpose
+      pYes = pYes * (1 - settings.dissent) + (1 - pYes) * settings.dissent * 0.5;
+      if (w.rng() < pYes) yes++;
+    });
+    pr.yes = yes;
+    if (yes >= settings.agree) {
+      w.gov.passed++;
+      if (pr.harmful) {
+        w.gov.harmfulPassed++;
+        w.capturedUntil = w.rotationDay;
+        govLog(w, "rules", "The Council of Nine passed the harmful proposal with " + yes + " of 9 votes. A captured rule set is in place until the rotation on day " + w.rotationDay + ".");
+      } else {
+        w.gov.protectivePassed++;
+        govLog(w, "rules", "The Council of Nine passed the protective proposal with " + yes + " of 9 votes.");
+      }
+      w.proposal = null;
+      return;
+    }
+    if (yes <= 9 - settings.agree && !pr.forced) {
+      w.gov.rejected++;
+      govLog(w, "rules", "The Council of Nine rejected the " + (pr.harmful ? "harmful" : "protective") + " proposal (" + yes + " of 9 in favor).");
+      w.proposal = null;
+      return;
+    }
+    if (w.day - pr.start >= settings.deadlockLimit) { deadlock(w); return; }
+    if (pr.rounds === 1 || pr.rounds % 3 === 0) govLog(w, "rules", "No agreement yet on the " + (pr.harmful ? "harmful" : "protective") + " proposal (" + yes + " of 9 in favor, needs " + settings.agree + "). Day " + (w.day - pr.start) + " of the " + settings.deadlockLimit + "-day limit.");
+  }
+
+  function deadlock(w) {
+    var pr = w.proposal;
+    w.gov.deadlocks++;
+    var rule = settings.deadlockRule;
+    var parts = w.people.filter(function (p) { return p.participating && !p.exited; });
+    var outcome;
+    if (rule === "statusquo") {
+      outcome = "keep";
+      govLog(w, "deadlock", "Deadlock: the Council of Nine did not reach " + settings.agree + " of 9 within " + settings.deadlockLimit + " days (" + pr.yes + " in favor). Deadlock rule: keep the current rules. The " + (pr.harmful ? "harmful" : "protective") + " proposal lapses.");
+    } else if (rule === "pause") {
+      var comp8 = compromisedShare(w, w.seatsLower.slice(6, 7));
+      var rejectHarm = w.rng() < 0.85 * (1 - 0.6 * comp8) * (1 - settings.error);
+      outcome = pr.harmful ? (rejectHarm ? "reject" : "pass") : (w.rng() < 0.6 ? "pass" : "keep");
+      govLog(w, "deadlock", "Deadlock: the Council of Nine did not reach " + settings.agree + " of 9 within " + settings.deadlockLimit + " days (" + pr.yes + " in favor). Deadlock rule: pause and send it to Council of Eight, which " + (outcome === "pass" ? "let the proposal through." : "kept the current rules."));
+    } else {
+      var support = parts.filter(function (p) { return p.minority ? w.rng() < (pr.harmful ? 0.9 : 0.3) : w.rng() < (pr.harmful ? 0.15 : 0.8); }).length;
+      var share = parts.length ? support / parts.length : 0;
+      outcome = share > 0.5 ? "pass" : "reject";
+      govLog(w, "deadlock", "Deadlock: the Council of Nine did not reach " + settings.agree + " of 9 within " + settings.deadlockLimit + " days (" + pr.yes + " in favor). Deadlock rule: the Council of One decides. " + (Math.floor(share * 1000) / 10) + "% of participating members supported the " + (pr.harmful ? "harmful" : "protective") + " proposal, so it " + (outcome === "pass" ? "passed." : "failed."));
+    }
+    if (outcome === "pass") {
+      w.gov.passed++;
+      if (pr.harmful) { w.gov.harmfulPassed++; w.capturedUntil = w.rotationDay; govLog(w, "rules", "A captured rule set is in place until the rotation on day " + w.rotationDay + "."); }
+      else w.gov.protectivePassed++;
+    } else w.gov.rejected++;
+    w.proposal = null;
+  }
+
+  function rotateNine(w) {
+    w.gov.rotations++;
+    var cleared = w.capturedUntil && w.day >= w.capturedUntil;
+    if (w.day >= w.capturedUntil) w.capturedUntil = 0;
+    w.seats9 = [];
+    for (var s = 0; s < 9; s++) w.seats9.push(appoint(w, "Council of Nine", s, true));
+    var names = w.seats9.map(function (st) { return st.person == null ? "empty" : w.people[st.person].name; }).join(", ");
+    govLog(w, "appoint", "The Council of Nine rotates. New seats: " + names + "." + (cleared ? " Any captured rule set is cleared." : "") + " No other council rotates.");
+    w.rotationDay = w.day + settings.rotationLen;
+  }
+
+  function stepDay(w) {
+    w.day++;
+    if (w.day >= w.rotationDay) rotateNine(w);
+    w.people.forEach(function (p) {
+      if (p.flash > 0) p.flash--;
+      if (p.participating && !p.exited) p.journal = Math.max(0.1, Math.min(1, p.journal + (w.rng() - 0.45) * 0.2));
+      else p.journal = 0.1;
+    });
+    // seat holders who exited or stopped participating
+    var changed = false;
+    w.seats9.concat(w.seatsLower).forEach(function (s) { if (s.person != null && (w.people[s.person].exited || !w.people[s.person].participating)) { s.person = null; changed = true; } });
+    if (changed) refillEmpty(w);
+
+    if (settings.auto) {
+      var lambda = settings.rate * 1.6;
+      var n = Math.floor(lambda) + (w.rng() < lambda % 1 ? 1 : 0);
+      for (var i = 0; i < n; i++) startCase(w, pick(w, VKEYS), false);
+    }
+    w.cases.forEach(function (c) { if (c.status === "open") advanceCase(w, c); });
+
+    if (w.proposal) voteProposal(w);
+    else if (w.day >= w.nextProposal) { startProposal(w, false); w.nextProposal = w.day + settings.proposalEvery; }
+
+    resolvePetitions(w);
+
+    var t = totals(w);
+    var resolved = t.stopped + t.appealed + t.residual;
+    w.history.push({ day: w.day, share: resolved ? 100 * t.residual / resolved : null });
+    if (w.history.length > 400) w.history.shift();
+  }
+
+  function totals(w) {
+    var t = { attempts: 0, stopped: 0, appealed: 0, residual: 0, outside: 0, open: 0 };
+    VKEYS.forEach(function (v) { var c = w.counts[v]; for (var k in t) t[k] += c[k]; });
+    return t;
+  }
+
+  // ---------- UI ----------
+  var world = null, timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var SLIDERS = {
+    main: [
+      ["participation", "Participation", 0, 100, "%", "Share of people who opt in, keep journals, and contribute a local AI."],
+      ["alignment", "Alignment of local AIs", 0, 100, "%", "How far honest participants' local AIs agree on what counts as harm."],
+      ["minority", "Minority capture", 0, 60, "%", "Share of all people who deliberately align their local AIs to bias the collective AI and shield abuse."],
+      ["skill", "Attacker skill", 0, 100, "%", "How well an attempt hides itself."],
+      ["error", "Reviewer error", 0, 40, "%", "How often a council review misses or misreads what it sees."],
+      ["blind", "Shared blind spot", 0, 60, "%", "Chance that every layer misses the same thing. Novel vectors add to this."],
+      ["rate", "Attempt rate", 0, 100, "%", "How often abuse attempts arise on their own."]
+    ],
+    checks: [
+      ["s23", "Councils 2 and 3 check strength", 0, 100, "%", "How well the councils closest to the person catch harm in journals."],
+      ["sAI", "Collective AI check strength", 0, 100, "%", "Base strength of the collective oversight AI before participation and alignment."],
+      ["s456", "Councils 4 to 6 check strength", 0, 100, "%", "How well implementation oversight catches harm."],
+      ["s78", "Councils 7 and 8 check strength", 0, 100, "%", "How well rule-application and cross-checks block harm."]
+    ],
+    nine: [
+      ["rotationLen", "Rotation length", 5, 120, " days", "How long a Council of Nine sits before it rotates. Only this council rotates.", "source: frequent, monthly in some statements"],
+      ["agree", "Agreement threshold", 5, 9, " of 9", "Votes the Council of Nine needs to pass a proposal.", "source: unanimous"],
+      ["proposalEvery", "Days between rule proposals", 3, 30, " days", "How often the Council of Nine takes up a rule proposal.", "chosen default"],
+      ["deadlockLimit", "Deadlock time limit", 1, 30, " days", "If the Council of Nine has not agreed by then, the deadlock rule applies.", "chosen default"],
+      ["dissent", "Dissent", 0, 50, "%", "How often members vote against the way they lean. More dissent makes deadlock more likely.", "chosen default"]
+    ],
+    recall: [
+      ["recallThreshold", "Recall threshold", 5, 80, "%", "Share of participating Council of One members who must sign to remove a member.", "chosen default"],
+      ["recallWindow", "Recall petition window", 1, 20, " days", "How long a petition has to gather signatures.", "chosen default"]
+    ],
+    appeal: [
+      ["appealWindow", "Appeal window", 0, 10, " days", "Days after harm lands before the appeal is decided.", "chosen default"],
+      ["vetoStrength", "Veto strength", 0, 100, "%", "How often the Council of One veto reverses harm.", "chosen default"],
+      ["exitStrength", "Exit review strength", 0, 100, "%", "How often an exit signal leads to a reversal.", "chosen default"],
+      ["floorStrength", "Floor appeal strength", 0, 100, "%", "How often a floor appeal to the whole Council of One reverses harm.", "chosen default"]
+    ]
+  };
+  var INT_KEYS = { rotationLen: 1, agree: 1, proposalEvery: 1, deadlockLimit: 1, recallWindow: 1, appealWindow: 1 };
+  var PCT_KEYS = { participation: 1, alignment: 1, minority: 1, skill: 1, error: 1, blind: 1, rate: 1, s23: 1, sAI: 1, s456: 1, s78: 1, dissent: 1, recallThreshold: 1, vetoStrength: 1, exitStrength: 1, floorStrength: 1 };
+
+  var CHOICES = {
+    nine: [["deadlockRule", "What happens on deadlock", [["councilone", "Council of One decides by majority"], ["statusquo", "Keep the current rules"], ["pause", "Pause and send to Council of Eight"]], "The source asks for a deadlock rule but does not give one.", "chosen default"]],
+    appoint: [["appoint", "Appointment method", [["lot", "Sortition (random draw by lot)"], ["councils", "Selected by the higher councils"], ["volunteer", "Volunteers step forward"]], "Used for Council of Nine rotation and to refill any seat. The source does not say how members are chosen.", "chosen default"]],
+    appeal: [["appealOrder", "Order of appeal routes", [["veto-first", "Veto, then exit, then floor appeal"], ["exit-first", "Exit, then veto, then floor appeal"], ["floor-first", "Floor appeal, then veto, then exit"]], "Appeals end at the Council of One.", "source: appeal ends at Council of One"]]
+  };
+
+  function buildControls() {
+    Object.keys(SLIDERS).forEach(function (group) {
+      var host = $({ main: "slidersMain", checks: "slidersChecks", nine: "slidersNine", recall: "slidersRecall", appeal: "slidersAppeal" }[group]);
+      host.innerHTML = SLIDERS[group].map(function (s) {
+        var tag = s[6] ? ' <span class="' + (s[6].indexOf("source") === 0 ? "src" : "chosen") + '">' + s[6] + "</span>" : "";
+        return '<div class="slider"><label>' + s[1] + tag + ' <output id="o_' + s[0] + '"></output></label><input type="range" id="s_' + s[0] + '" min="' + s[2] + '" max="' + s[3] + '"><small>' + s[5] + "</small></div>";
+      }).join("");
+      SLIDERS[group].forEach(function (s) {
+        $("s_" + s[0]).addEventListener("input", function () {
+          var v = +this.value;
+          settings[s[0]] = PCT_KEYS[s[0]] ? v / 100 : v;
+          if (s[0] === "participation" || s[0] === "minority") assignRoles(world);
+          if (s[0] === "rotationLen" && world.rotationDay > world.day + v) world.rotationDay = world.day + v;
+          syncControls(); render();
+        });
+      });
+    });
+    Object.keys(CHOICES).forEach(function (group) {
+      var host = $({ nine: "choicesNine", appoint: "choicesAppoint", appeal: "choicesAppeal" }[group]);
+      host.innerHTML = CHOICES[group].map(function (c) {
+        return '<div class="choice"><label><span>' + c[1] + ' <span class="' + (c[4].indexOf("source") === 0 ? "src" : "chosen") + '">' + c[4] + '</span></span><select id="c_' + c[0] + '">' + c[2].map(function (o) { return '<option value="' + o[0] + '">' + o[1] + "</option>"; }).join("") + "</select></label><small>" + c[3] + "</small></div>";
+      }).join("");
+      CHOICES[group].forEach(function (c) {
+        $("c_" + c[0]).addEventListener("change", function () { settings[c[0]] = this.value; render(); });
+      });
+    });
+  }
+
+  function syncControls() {
+    Object.keys(SLIDERS).forEach(function (g) {
+      SLIDERS[g].forEach(function (s) {
+        var v = PCT_KEYS[s[0]] ? Math.round(settings[s[0]] * 100) : settings[s[0]];
+        $("s_" + s[0]).value = v;
+        $("o_" + s[0]).textContent = v + s[4];
+      });
+    });
+    Object.keys(CHOICES).forEach(function (g) { CHOICES[g].forEach(function (c) { $("c_" + c[0]).value = settings[c[0]]; }); });
+    $("mJournals").checked = settings.journals; $("mAI").checked = settings.ai; $("mSeparation").checked = settings.separation;
+    $("mRecall").checked = settings.recall; $("mAppeal").checked = settings.appeal; $("mVeto").checked = settings.veto;
+    $("mExit").checked = settings.exit; $("mFloor").checked = settings.floor; $("autoAttempts").checked = settings.auto;
+  }
+
+  function applyPreset(key) {
+    var p = PRESETS[key];
+    settings = Object.assign({}, DEFAULTS, p.set);
+    assignRoles(world);
+    syncControls(); render();
+    $("presetNote").textContent = "Preset applied: " + p.name + ". The world keeps running.";
+  }
+
+  function reset() {
+    stop();
+    var seed = parseInt($("seed").value, 10); if (isNaN(seed)) seed = 9;
+    world = makeWorld(seed);
+    $("detail").textContent = "No event selected.";
+    $("detail").className = "muted";
+    render();
+  }
+
+  function stop() { if (timer) { clearInterval(timer); timer = null; } $("play").textContent = "Play"; }
+  function play() {
+    if (timer) { stop(); return; }
+    $("play").textContent = "Pause";
+    timer = setInterval(function () { stepDay(world); render(); }, +$("speed").value);
+  }
+
+  function pct(n, d) { return d ? (100 * n / d).toFixed(1) + "%" : "–"; }
+  function label(s) { return { stopped: "Stopped", appealed: "Appealed", residual: "Residual", outside: "Outside reach", open: "Open" }[s] || s; }
+  function kindLabel(k) { return { deadlock: "Deadlock", recall: "Recall", appoint: "Seats", rules: "Rules" }[k] || k; }
+
+  function render() {
+    $("dayLabel").textContent = "Day " + world.day;
+    drawWorld();
+    var t = totals(world);
+    var resolved = t.stopped + t.appealed + t.residual;
+    var g = world.gov;
+    var stats = [
+      [t.attempts, "Abuse attempts"], [t.stopped, "Stopped before harm"], [t.appealed, "Appealed and reversed"], [t.residual, "Residual harm"],
+      [pct(t.residual, resolved), "Residual share of resolved"], [t.outside, "Outside reach"],
+      [g.deadlocks, "Deadlocks"], [g.recallsPassed + " / " + g.recallsStarted, "Recalls passed / petitions"]
+    ];
+    $("stats").innerHTML = stats.map(function (s) { return '<div class="stat"><b>' + s[0] + '</b><span>' + s[1] + '</span></div>'; }).join("");
+
+    var tb = $("budget").querySelector("tbody");
+    tb.innerHTML = VKEYS.map(function (v) {
+      var c = world.counts[v]; var r = c.stopped + c.appealed + c.residual;
+      return "<tr><td>" + VECTORS[v].name + "</td><td class='num'>" + c.attempts + "</td><td class='num'>" + c.stopped + "</td><td class='num'>" + c.appealed + "</td><td class='num'>" + c.residual + "</td><td class='num'>" + c.outside + "</td><td class='num'>" + c.open + "</td><td class='num'>" + pct(c.residual, r) + "</td></tr>";
+    }).join("") + "<tr><td><b>All vectors</b></td><td class='num'><b>" + t.attempts + "</b></td><td class='num'><b>" + t.stopped + "</b></td><td class='num'><b>" + t.appealed + "</b></td><td class='num'><b>" + t.residual + "</b></td><td class='num'><b>" + t.outside + "</b></td><td class='num'><b>" + t.open + "</b></td><td class='num'><b>" + pct(t.residual, resolved) + "</b></td></tr>";
+
+    $("log").innerHTML = world.log.slice(0, 100).map(function (e) {
+      if (e.gov) return '<div class="ev"><span class="tag k-' + e.kind + '">' + kindLabel(e.kind) + "</span>" + e.text + "</div>";
+      return '<div class="ev click" data-id="' + e.id + '"><span class="tag t-' + e.status + '">' + label(e.status) + '</span>Day ' + e.day + " · " + VECTORS[e.vector].name + " · " + world.people[e.actor].name + " → " + world.people[e.target].name + "</div>";
+    }).join("") || '<div class="muted">Nothing has happened yet. Press Play, step a day, or trigger an attempt.</div>';
+
+    renderGov();
+    drawChart();
+  }
+
+  function seatHtml(s, title) {
+    if (s.person == null) return '<div class="seat"><b>' + title + "</b><span>empty</span></div>";
+    var p = world.people[s.person];
+    return '<div class="seat' + (p.minority ? " comp" : "") + '"><b>' + title + "</b><span>" + p.name + "</span></div>";
+  }
+
+  function renderGov() {
+    var g = world.gov;
+    var pr = world.proposal;
+    $("govStatus").textContent = "Next Council of Nine rotation: day " + world.rotationDay + " (every " + settings.rotationLen + " days)." +
+      (world.day < world.capturedUntil ? " A captured rule set is in place until then." : "") +
+      (pr ? " Open proposal: " + (pr.harmful ? "harmful" : "protective") + ", " + pr.yes + " of 9 in favor, day " + (world.day - pr.start) + " of " + settings.deadlockLimit + "." : " No rule proposal is open.") +
+      " Collective AI signal now: " + collectiveStrength(world).toFixed(2) + ".";
+    $("seats9").innerHTML = world.seats9.map(function (s, i) { return seatHtml(s, FIELDS[i]); }).join("");
+    $("seatsLower").innerHTML = world.seatsLower.map(function (s) { return seatHtml(s, s.council); }).join("");
+    var rows = [
+      ["Rule proposals considered", g.proposals], ["Passed", g.passed], ["Rejected or lapsed", g.rejected],
+      ["Harmful proposals that passed", g.harmfulPassed], ["Deadlocks", g.deadlocks],
+      ["Council of Nine rotations", g.rotations], ["Seat appointments", g.appointments],
+      ["Recall petitions", g.recallsStarted], ["Recalls passed", g.recallsPassed], ["Recalls failed", g.recallsFailed],
+      ["Open recall petitions", world.petitions.length],
+      ["Appeals filed", g.appealsFiled], ["Appeals that reversed harm", g.appealsWon]
+    ];
+    $("govTable").querySelector("tbody").innerHTML = rows.map(function (r) { return "<tr><td>" + r[0] + "</td><td class='num'>" + r[1] + "</td></tr>"; }).join("");
+  }
+
+  function drawWorld() {
+    var cv = $("world"), g = cv.getContext("2d");
+    g.clearRect(0, 0, cv.width, cv.height);
+    for (var f = 0; f < 9; f++) {
+      var col = f % 3, row = Math.floor(f / 3);
+      var x = 12 + col * 300, y = 10 + row * 195;
+      g.fillStyle = "#111923"; g.strokeStyle = "#243140"; g.lineWidth = 1;
+      roundRect(g, x, y, 276, 185, 10); g.fill(); g.stroke();
+      g.fillStyle = "#e0b85a"; g.font = "600 14px system-ui, sans-serif"; g.fillText(FIELDS[f], x + 12, y + 20);
+      g.fillStyle = "#7f8c9b"; g.font = "12px system-ui, sans-serif"; g.fillText(FIELD_Q[f], x + 12, y + 36);
+    }
+    g.fillStyle = "#0f1620"; roundRect(g, 12, 600, 876, 32, 8); g.fill();
+    var captured = world.day < world.capturedUntil;
+    g.font = "12px system-ui, sans-serif";
+    var txt = "Council of One: " + world.people.filter(function (p) { return p.participating && !p.exited; }).length + " participating self-rulers   ·   Councils 2–8: support and checks   ·   Council of Nine: writes rules, rotates day " + world.rotationDay + (captured ? "   ·   rules captured" : "") + (world.proposal ? "   ·   proposal open" : "");
+    g.fillStyle = captured ? "#ef6b6b" : "#93a1b1"; g.fillText(txt, 24, 620);
+
+    world.cases.forEach(function (c) {
+      if (c.status !== "open") return;
+      var a = world.people[c.actor], b = world.people[c.target];
+      g.strokeStyle = "rgba(224,184,90,0.7)"; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+    });
+
+    var holders = seated(world);
+    world.people.forEach(function (p) {
+      var r = 8;
+      var color = !p.participating ? "#4a5563" : p.minority ? "#b48cff" : "#5cc8ff";
+      if (p.harm > 0) color = "#ef6b6b";
+      g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2);
+      g.fillStyle = color; g.globalAlpha = p.exited ? 0.35 : 1; g.fill(); g.globalAlpha = 1;
+      if (holders[p.id]) { g.strokeStyle = "#e0b85a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, r + 3, 0, Math.PI * 2); g.stroke(); }
+      if (p.exited) { g.strokeStyle = "#e6edf3"; g.lineWidth = 1.5; g.setLineDash([2, 2]); g.beginPath(); g.arc(p.x, p.y, r + 5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+      if (p.flash > 0) { g.strokeStyle = "#e0b85a"; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r + 5, 0, Math.PI * 2); g.stroke(); }
+      g.fillStyle = "#c9d4df"; g.font = "10px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(p.name, p.x, p.y + 21); g.textAlign = "left";
+    });
+  }
+
+  function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+  function drawChart() {
+    var svg = $("chart");
+    var W = 900, H = 150, L = 36, B = 20, T = 8;
+    var h = world.history.filter(function (d) { return d.share != null; });
+    var out = "";
+    for (var k = 0; k <= 4; k++) {
+      var y = T + (H - T - B) * k / 4;
+      out += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#26313f"/>';
+      out += '<text x="4" y="' + (y + 4) + '" fill="#93a1b1" font-size="11">' + (100 - 25 * k) + '</text>';
+    }
+    if (h.length) {
+      var maxDay = Math.max(10, world.history[world.history.length - 1].day);
+      var pts = h.map(function (d) { var x = L + (W - L - 6) * d.day / maxDay; var y = T + (H - T - B) * (1 - d.share / 100); return x.toFixed(1) + "," + y.toFixed(1); });
+      out += '<polyline fill="none" stroke="#ef6b6b" stroke-width="2" points="' + pts.join(" ") + '"/>';
+      out += '<text x="' + (W - 60) + '" y="' + (H - 4) + '" fill="#93a1b1" font-size="11">Day ' + maxDay + '</text>';
+    }
+    svg.innerHTML = out;
+  }
+
+  function showDetail(id) {
+    var c = world.cases.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    var d = $("detail"); d.className = "";
+    d.innerHTML = "<b>" + VECTORS[c.vector].name + "</b> · <span class='tag t-" + c.status + "'>" + label(c.status) + "</span><div class='muted'>" + VECTORS[c.vector].desc + "</div><ol>" + c.steps.map(function (s) { return "<li>" + s + "</li>"; }).join("") + "</ol>" + (c.status === "open" ? "<div class='muted'>Still under review or inside the appeal window. Step more days to follow it.</div>" : "");
+  }
+
+  function runMany(days, runs) {
+    var agg = { attempts: 0, stopped: 0, appealed: 0, residual: 0, deadlocks: 0, recalls: 0 };
+    var savedAuto = settings.auto; settings.auto = true;
+    for (var k = 0; k < runs; k++) {
+      var w = makeWorld(world.seed + k * 101);
+      for (var d = 0; d < days; d++) stepDay(w);
+      var t = totals(w);
+      agg.attempts += t.attempts; agg.stopped += t.stopped; agg.appealed += t.appealed; agg.residual += t.residual;
+      agg.deadlocks += w.gov.deadlocks; agg.recalls += w.gov.recallsPassed;
+    }
+    settings.auto = savedAuto;
+    return agg;
+  }
+
+  function rowHtml(name, a) {
+    var r = a.stopped + a.appealed + a.residual;
+    return "<tr><td>" + name + "</td><td class='num'>" + a.attempts + "</td><td class='num'>" + a.stopped + "</td><td class='num'>" + a.appealed + "</td><td class='num'>" + a.residual + "</td><td class='num'>" + pct(a.residual, r) + "</td><td class='num'>" + a.deadlocks + "</td><td class='num'>" + a.recalls + "</td></tr>";
+  }
+
+  function runSweep() {
+    var saved = Object.assign({}, settings);
+    var rows = [];
+    [0, 5, 10, 20, 30, 40, 50].forEach(function (m) {
+      settings.minority = m / 100;
+      rows.push(rowHtml(m + "%", runMany(300, 3)));
+    });
+    settings = saved;
+    assignRoles(world);
+    $("sweepTable").querySelector("tbody").innerHTML = rows.join("");
+  }
+
+  function comparePresets() {
+    var saved = Object.assign({}, settings);
+    var rows = [];
+    Object.keys(PRESETS).forEach(function (k) {
+      settings = Object.assign({}, DEFAULTS, PRESETS[k].set);
+      rows.push(rowHtml(PRESETS[k].name, runMany(300, 3)));
+    });
+    settings = saved;
+    $("compareTable").querySelector("tbody").innerHTML = rows.join("");
+  }
+
+  // init
+  var vs = $("vector");
+  VKEYS.forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = VECTORS[k].name; vs.appendChild(o); });
+  $("councils").innerHTML = COUNCILS.map(function (c) { return "<li><b>" + c[0] + ".</b> " + c[1] + "</li>"; }).join("");
+  $("assumptions").innerHTML = ASSUMPTIONS.map(function (a) { return "<li>" + a + "</li>"; }).join("");
+  buildControls();
+  syncControls();
+
+  var toggles = { mJournals: "journals", mAI: "ai", mSeparation: "separation", mRecall: "recall", mAppeal: "appeal", mVeto: "veto", mExit: "exit", mFloor: "floor", autoAttempts: "auto" };
+  Object.keys(toggles).forEach(function (id) { $(id).addEventListener("change", function () { settings[toggles[id]] = this.checked; render(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-preset]"), function (b) { b.addEventListener("click", function () { applyPreset(b.dataset.preset); }); });
+  $("play").addEventListener("click", play);
+  $("step").addEventListener("click", function () { stepDay(world); render(); });
+  $("step10").addEventListener("click", function () { for (var i = 0; i < 10; i++) stepDay(world); render(); });
+  $("speed").addEventListener("change", function () { if (timer) { stop(); play(); } });
+  $("reset").addEventListener("click", reset);
+  $("seed").addEventListener("change", reset);
+  $("trigger").addEventListener("click", function () { startCase(world, vs.value, true); render(); });
+  $("tDeadlock").addEventListener("click", function () { if (world.proposal) { govLog(world, "rules", "A proposal is already open. The deadlock test waits until it is decided."); } else startProposal(world, true); render(); });
+  $("tRecall").addEventListener("click", function () { forcePetition(world); render(); });
+  $("sweep").addEventListener("click", runSweep);
+  $("compare").addEventListener("click", comparePresets);
+  $("log").addEventListener("click", function (e) { var el = e.target.closest(".ev"); if (el && el.dataset.id) showDetail(+el.dataset.id); });
+
+  reset();
+  window.__sim = { get world() { return world; }, settings: settings, step: function (n) { for (var i = 0; i < (n || 1); i++) stepDay(world); render(); }, totals: function () { return totals(world); }, sweep: runSweep, compare: comparePresets, petition: forcePetition, deadlockTest: function () { startProposal(world, true); } };
+})();
+</script>
+</body>
+</html>
