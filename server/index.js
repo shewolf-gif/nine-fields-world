@@ -496,8 +496,8 @@ let accountsReady = null;
 function ensureAccounts() {
   if (!accountsReady) {
     accountsReady = (async () => {
-      await pool.query("create table if not exists accounts (id text primary key, username text unique not null, pass_hash text not null, member_id text unique not null, display_name text not null, progress jsonb not null default '{}'::jsonb, created_at timestamptz not null default now(), updated_at timestamptz not null default now())");
-      await pool.query("create table if not exists account_sessions (token_hash text primary key, account_id text not null references accounts(id) on delete cascade, created_at timestamptz not null default now(), expires_at timestamptz not null)");
+      await pool.query("select 1 from accounts limit 1");
+      await pool.query("select 1 from account_sessions limit 1");
     })().catch((e) => { accountsReady = null; throw e; });
   }
   return accountsReady;
