@@ -352,48 +352,62 @@ async function youtubeCaptions(player) {
   return { text, note: "Captions (" + lang + (pick.kind === "asr" ? ", automatic" : "") + ") were read." };
 }
 
+function youtubeFromWatchPage(html) {
+  if (!html) return null;
+  const i = html.indexOf("ytInitialPlayerResponse");
+  const scope = i >= 0 ? html.slice(i, i + 1500000) : html;
+  const readJsonString = (src, key) => {
+    const k = src.indexOf('"' + key + '":"');
+    if (k < 0) return null;
+    let j = k + key.length + 4;
+    let out = "";
+    while (j < src.length) {
+      const ch = src[j];
+      if (ch === "\\") {
+        const n = src[j + 1];
+        if (n === "n") out += "\n";
+        else if (n === "u") { out += String.fromCharCode(parseInt(src.slice(j + 2, j + 6), 16) || 32); j += 4; }
+        else out += n;
+        j += 2;
+        continue;
+      }
+      if (ch === '"') break;
+      out += ch;
+      j++;
+    }
+    return out;
+  };
+  let desc = "";
+  const ad = scope.indexOf('"attributedDescription":{"content":"');
+  if (ad >= 0) desc = readJsonString(scope.slice(ad), "content") || "";
+  if (!desc) desc = readJsonString(scope, "shortDescription") || "";
+  const title = readJsonString(scope, "title") || "";
+  if (!desc && !title) return null;
+  return { title, shortDescription: desc, author: "", fromWatchPage: true };
+}
+
 async function readYouTube(u, source) {
   const id = youtubeId(u);
   if (!id) throw Object.assign(new Error("That YouTube address is not a link to a specific video. Give your AI a link to one video, such as https://www.youtube.com/watch?v= followed by the video id. Nothing was changed."), { status: 400 });
   const payload = JSON.stringify({ context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en" } }, videoId: id });
-  const probe = [];
-  {
-    const clients = [
-      { clientName: "IOS", clientVersion: "20.10.4", deviceModel: "iPhone16,2", hl: "en" },
-      { clientName: "WEB_EMBEDDED_PLAYER", clientVersion: "1.20241201.01.00", hl: "en" },
-      { clientName: "TVHTML5", clientVersion: "7.20241201.00.00", hl: "en" },
-      { clientName: "MWEB", clientVersion: "2.20241201.01.00", hl: "en" },
-      { clientName: "ANDROID_VR", clientVersion: "1.60.19", hl: "en" },
-      { clientName: "WEB", clientVersion: "2.20241201.00.00", hl: "en" }
-    ];
-    for (const c of clients) {
-      const pr = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: JSON.stringify({ context: { client: c }, videoId: id }), maxBytes: 4000000, headers: { "Content-Type": "application/json" } });
-      let pj = null; try { pj = JSON.parse(pr.body); } catch {}
-      probe.push({ c: c.clientName, status: pr.status, play: pj && pj.playabilityStatus && pj.playabilityStatus.status, reason: pj && pj.playabilityStatus && pj.playabilityStatus.reason, details: !!(pj && pj.videoDetails), desc: pj && pj.videoDetails ? String(pj.videoDetails.shortDescription || "").slice(0, 80) : "", caps: !!(pj && pj.captions) });
-    }
-    const wp = await fixedFetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en" }, maxBytes: 4000000 });
-    {
-      const pi = wp.body.indexOf("ytInitialPlayerResponse");
-      const around = pi >= 0 ? wp.body.slice(pi, pi + 300) : "";
-      const tm = wp.body.match(/<meta name="title" content="([^"]*)"/) || wp.body.match(/<title>([^<]*)<\/title>/);
-      const dm = wp.body.match(/<meta name="description" content="([^"]*)"/);
-      const og = wp.body.match(/<meta property="og:description" content="([^"]*)"/);
-      const sd = wp.body.indexOf("attributedDescription");
-      probe.push({ c: "watchdetail", around, title: tm && tm[1], desc: dm && dm[1], og: og && og[1], attributed: sd >= 0 ? wp.body.slice(sd, sd + 200) : null, play: (wp.body.match(/"status":"([A-Z_]+)"/) || [])[1] });
-    }
-    probe.push({ c: "watchpage", status: wp.status, len: wp.body.length, hasPlayer: wp.body.includes("ytInitialPlayerResponse"), hasDesc: wp.body.includes("shortDescription"), captionTracks: wp.body.includes("captionTracks") });
-  }
   const res = await fixedFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: payload, maxBytes: 4000000, headers: { "Content-Type": "application/json", "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip" } });
   let player = null;
   try { player = JSON.parse(res.body); } catch { player = null; }
-  const details = player && player.videoDetails;
+  let details = player && player.videoDetails;
+  if (!details) {
+    // YouTube often refuses the player API from cloud servers ("confirm you're not a bot").
+    // The public watch page still includes the published description, so read that text.
+    const wp = await fixedFetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { maxBytes: 4000000, headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en" } });
+    const fromPage = youtubeFromWatchPage(wp.status === 200 ? wp.body : "");
+    if (fromPage) details = fromPage;
+  }
   if (!details) {
     const oe = await fixedFetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id));
     let o = null; try { o = JSON.parse(oe.body); } catch { o = null; }
     if (o && o.title) {
       const t = clean(o.title, 300);
       const text = "Video title: " + t + (o.author_name ? ". Channel: " + clean(o.author_name, 120) : "") + ".";
-      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false, debug: { probe: probe, status: res.status, err: res.error ? String(res.error.message) : null, len: res.body.length, head: res.body.slice(0, 200), play: (function(){ try { var j = JSON.parse(res.body); return { status: j.playabilityStatus && j.playabilityStatus.status, reason: j.playabilityStatus && j.playabilityStatus.reason, keys: Object.keys(j) }; } catch (e) { return String(e.message); } })(), tail: res.body.slice(-600) } };
+      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false };
     }
     throw Object.assign(new Error("YouTube did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
   }
