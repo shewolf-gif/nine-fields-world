@@ -171,9 +171,123 @@ function summarizeHtml(html, url) {
   return { title, summary, excerpt: text.slice(0, 6000), source: url };
 }
 
+
+// X (x.com / twitter.com) pages only serve a "JavaScript is not available" notice to a plain fetch.
+// For an X address the member names, read the post or profile from fixed public reader endpoints
+// built from the validated username and status id. Nothing else from the member's URL is forwarded.
+const X_HOSTS = new Set(["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]);
+const X_READERS = new Set(["api.fxtwitter.com", "publish.twitter.com"]);
+const X_RESERVED = new Set(["home","explore","search","notifications","messages","i","settings","login","logout","signup","compose","intent","share","hashtag","tos","privacy","about","jobs","download","account","oauth","sessions","help","rules","lists","communities","premium","bookmarks","grok","following","followers","verified","topics","live","spaces"]);
+const X_TABS = new Set(["with_replies","media","likes","highlights","articles","photo","header_photo"]);
+const X_UNREADABLE = "X did not provide the page text. X only shows its pages to a browser that runs JavaScript, and this address is not a specific public post. Give your AI a link to a specific public post, such as https://x.com/name/status/123. Nothing was changed.";
+
+function isXHost(hostname) {
+  return X_HOSTS.has(String(hostname || "").toLowerCase().replace(/\.$/, ""));
+}
+
+function parseXUrl(u) {
+  let parts;
+  try { parts = u.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p)); } catch { return { kind: "none" }; }
+  const at = parts.findIndex((p) => p === "status" || p === "statuses");
+  if (at >= 0 && parts[at + 1] && /^\d{1,25}$/.test(parts[at + 1])) {
+    let user = at > 0 ? parts[at - 1] : "";
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(user) || user.toLowerCase() === "i" || user.toLowerCase() === "web") user = "";
+    return { kind: "status", id: parts[at + 1], user };
+  }
+  if (parts.length >= 1 && parts.length <= 2 && /^[A-Za-z0-9_]{1,15}$/.test(parts[0]) && !X_RESERVED.has(parts[0].toLowerCase())) {
+    if (parts.length === 1 || X_TABS.has(parts[1].toLowerCase())) return { kind: "profile", user: parts[0] };
+  }
+  return { kind: "none" };
+}
+
+async function fetchReaderJson(url) {
+  let current = await assertPublicUrl(url);
+  if (!X_READERS.has(current.hostname.toLowerCase())) return null;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    let res;
+    try { res = await requestOnce(current); } catch (e) { if (e && e.status === 400) throw e; return null; }
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const loc = res.headers.location;
+      if (!loc || hop === MAX_REDIRECTS) return null;
+      current = await assertPublicUrl(new URL(loc, current).toString());
+      if (!X_READERS.has(current.hostname.toLowerCase())) return null;
+      continue;
+    }
+    if (res.status < 200 || res.status >= 300) return null;
+    if (!/json/i.test(String(res.headers["content-type"] || ""))) return null;
+    try { return JSON.parse(res.body); } catch { return null; }
+  }
+  return null;
+}
+
+function xText(s) {
+  return decodeEntities(String(s == null ? "" : s).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+function isJsNotice(s) {
+  return /javascript is not available|javascript is disabled in this browser/i.test(String(s || ""));
+}
+function whoLabel(name, handle) {
+  if (name && handle && name.toLowerCase() !== handle.toLowerCase()) return name + " (@" + handle + ")";
+  if (handle) return "@" + handle;
+  return name || "an X user";
+}
+
+function fxStatus(j) {
+  const t = j && j.tweet;
+  if (!t || typeof t.text !== "string") return null;
+  const text = xText(t.text);
+  if (!text || isJsNotice(text)) return null;
+  const a = t.author || {};
+  return { text, name: xText(a.name), handle: xText(a.screen_name) };
+}
+function oembedStatus(j) {
+  if (!j || typeof j.html !== "string") return null;
+  const m = j.html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+  if (!m) return null;
+  const text = xText(m[1]);
+  if (!text || isJsNotice(text) || /^posts by /i.test(text)) return null;
+  const name = xText(j.author_name);
+  const hm = String(j.author_url || "").match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/i);
+  return { text, name, handle: hm ? hm[1] : "" };
+}
+
+async function readXPage(u, requested) {
+  const target = parseXUrl(u);
+  const source = requested || u.toString();
+  if (target.kind === "status") {
+    const fxPath = "https://api.fxtwitter.com/" + (target.user || "i") + "/status/" + target.id;
+    let post = fxStatus(await fetchReaderJson(fxPath));
+    let via = "api.fxtwitter.com";
+    if (!post) {
+      const canon = "https://x.com/" + (target.user || "i") + "/status/" + target.id;
+      post = oembedStatus(await fetchReaderJson("https://publish.twitter.com/oembed?omit_script=1&url=" + encodeURIComponent(canon)));
+      via = "publish.twitter.com";
+    }
+    if (!post) throw Object.assign(new Error("X did not provide the page text for that post. It may be deleted, protected, or unavailable. Give your AI a link to a specific public post. Nothing was changed."), { status: 400 });
+    const who = whoLabel(post.name, post.handle);
+    const body = post.text.slice(0, 6000);
+    return { title: "Post by " + who + " on X", summary: ("Post by " + who + " on X: " + body).slice(0, 900), excerpt: body, source, requested: source, reader: via };
+  }
+  if (target.kind === "profile") {
+    const j = await fetchReaderJson("https://api.fxtwitter.com/" + target.user);
+    const p = j && j.user;
+    if (p && typeof p === "object") {
+      const name = xText(p.name), handle = xText(p.screen_name) || target.user, desc = xText(p.description);
+      if (!isJsNotice(desc) && (name || desc)) {
+        const who = whoLabel(name, handle);
+        const body = desc ? "Profile of " + who + " on X. " + desc : "Profile of " + who + " on X. This profile has no public description.";
+        return { title: "Profile of " + who + " on X", summary: body.slice(0, 900), excerpt: body.slice(0, 6000), source, requested: source, reader: "api.fxtwitter.com" };
+      }
+    }
+    throw Object.assign(new Error("X did not provide the page text for that profile. It may be protected or unavailable. Give your AI a link to a specific public post, such as https://x.com/name/status/123. Nothing was changed."), { status: 400 });
+  }
+  throw Object.assign(new Error(X_UNREADABLE), { status: 400 });
+}
+
 async function readPublicPage(start) {
   let current = await assertPublicUrl(start);
   const started = current.toString();
+  if (isXHost(current.hostname)) return readXPage(current, started);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const res = await requestOnce(current);
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -181,6 +295,7 @@ async function readPublicPage(start) {
       if (!loc) throw Object.assign(new Error("That page redirected without a destination."), { status: 400 });
       if (hop === MAX_REDIRECTS) throw Object.assign(new Error("That page redirected too many times."), { status: 400 });
       current = await assertPublicUrl(new URL(loc, current).toString());
+      if (isXHost(current.hostname)) return readXPage(current, started);
       continue;
     }
     if (res.status < 200 || res.status >= 300) throw Object.assign(new Error("That page could not be read (status " + res.status + ")."), { status: 400 });
