@@ -399,7 +399,18 @@ async function readYouTube(u, source) {
     // The public watch page still includes the published description, so read that text.
     const wp = await fixedFetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { maxBytes: 4000000, headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en" } });
     const fromPage = youtubeFromWatchPage(wp.status === 200 ? wp.body : "");
-    if (fromPage) details = fromPage;
+    // The watch page of a missing or private video still loads, so confirm the video exists through public oEmbed.
+    const oe = await fixedFetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id));
+    let o = null; try { o = JSON.parse(oe.body); } catch { o = null; }
+    if (o && o.title) {
+      details = { title: o.title, author: o.author_name || "", shortDescription: fromPage ? fromPage.shortDescription : "" };
+      player = null;
+    } else if (oe.status === 400 || oe.status === 401 || oe.status === 403 || oe.status === 404) {
+      throw Object.assign(new Error("YouTube did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
+    } else if (fromPage && fromPage.shortDescription) {
+      details = fromPage;
+      player = null;
+    }
   }
   if (!details) {
     const oe = await fixedFetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id));
@@ -414,7 +425,7 @@ async function readYouTube(u, source) {
   const title = clean(details.title, 300);
   const desc = decodeEntities(String(details.shortDescription || "")).replace(/\s+/g, " ").trim().slice(0, 4000);
   const author = clean(details.author, 120);
-  const caps = await youtubeCaptions(player);
+  const caps = player ? await youtubeCaptions(player) : { text: "", note: "Captions could not be checked for this video, so the AI read the title and description only." };
   if (!title && !desc && !caps.text) throw Object.assign(new Error(NO_VIDEO_TEXT), { status: 400 });
   const pieces = [];
   if (title) pieces.push("Video title: " + title + ".");
