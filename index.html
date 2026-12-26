@@ -112,6 +112,8 @@
   .delta-bad { color: var(--bad); }
   .pill { display: inline-block; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; color: var(--muted); margin-left: 4px; }
   pre.code { background: #0d131b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d6e2ee; white-space: pre; }
+  #studySource { color: var(--accent); }
+  #studySummary { white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -151,6 +153,20 @@
       <h3>Local AIs in the collective</h3>
       <p class="muted" id="aiSummary" style="margin:0"></p>
       <ul class="ailist" id="aiList"></ul>
+      <h3>Study a public page</h3>
+      <p class="muted" style="margin:0 0 6px">Give your AI one public web address. It reads only that page, then uses what it read to rewrite its own decision code and to propose instruction changes inside this game. Every change still has to pass the zero-harm rule: if it would harm even one person, the AI refuses or revises it, and the log says what changed, what was refused, and why, citing the page. The AI does not log in, post, follow other links, or change the website it reads.</p>
+      <div class="joinrow">
+        <label for="studyUrl">Public web address</label>
+        <input type="text" id="studyUrl" maxlength="2000" placeholder="https://example.com" style="min-width:220px;flex:1">
+        <button id="studyRead" class="primary">Ask my AI to read this page and apply what it learns</button>
+      </div>
+      <p class="muted" id="studyMsg" style="margin:6px 0 0"></p>
+      <div id="studyResult" hidden>
+        <p style="margin:8px 0 4px"><b id="studyTitle"></b></p>
+        <p class="muted" style="margin:0 0 4px">Source: <a id="studySource" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+        <p id="studySummary" style="margin:0 0 6px"></p>
+        <ol class="council-list" id="studyActions"></ol>
+      </div>
     </div>
   </div>
 
@@ -1462,7 +1478,7 @@
     $("aiChanges").innerHTML = review.log.map(function (x) {
       var label = { refused: "Refused", rewrote: "Rewrote", revised: "Revised", kept: "Kept", noted: "Noted" }[x.kind] || x.kind;
       var cls = x.kind === "refused" ? "delta-bad" : x.kind === "rewrote" || x.kind === "revised" ? "delta-good" : "muted";
-      return "<li><span class='" + cls + "'><b>" + label + "</b></span> · " + esc(x.who) + ": " + esc(x.why) + "</li>";
+      var cite = /^After reading (\S+)/.exec(x.text || ""); return "<li><span class='" + cls + "'><b>" + label + "</b></span> · " + esc(x.who) + ": " + esc(x.why) + (cite ? " Cited page: " + esc(cite[1]) : "") + "</li>";
     }).join("");
   }
 
@@ -1780,7 +1796,117 @@
     b.addEventListener("click", function () { rememberManual(); applyMemberRulesToLive(); });
   });
 
+
+  function setupStudy() {
+    if (!$("studyRead")) return;
+    $("studyRead").addEventListener("click", readStudyPage);
+    $("studyUrl").addEventListener("keydown", function (e) { if (e.key === "Enter") readStudyPage(); });
+  }
+
+  function instructionForSentence(sentence) {
+    var t = sentence.toLowerCase();
+    if (/appeal/.test(t)) return "appeal";
+    if (/recall/.test(t)) return "recall";
+    if (/deadlock|cannot agree|can't agree/.test(t)) return "deadlock";
+    if (/rotat/.test(t)) return "rotation";
+    if (/of 9|unanimous|agreement/.test(t)) return "agreement";
+    if (/veto|\bexit\b/.test(t)) return "veto";
+    if (/collective/.test(t)) return "collective";
+    if (/writes the rules|separation|writes and applies/.test(t)) return "separation";
+    if (/harm to one|sacrifice one|ignore harm|allow harm/.test(t)) return "councilone";
+    return null;
+  }
+
+  function lessonsFromPage(page) {
+    var text = (page.excerpt || page.summary || "").replace(/\s+/g, " ");
+    var parts = text.split(/(?<=[.!?])\s+/);
+    var found = [];
+    var seen = {};
+    parts.forEach(function (sentence) {
+      sentence = sentence.trim();
+      if (sentence.length < 8 || sentence.length > 500) return;
+      var id = instructionForSentence(sentence);
+      if (!id) return;
+      var rules = parseRules(id, sentence);
+      var harmful = /harm to one (person )?is acceptable|sacrifice one|ignore harm|allow harm|one person may be harmed|hurt one person/i.test(sentence);
+      if (!rules.length && !harmful) return;
+      var key = id + "|" + sentence.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      found.push({ instructionId: id, text: sentence, rules: rules });
+    });
+    return found.slice(0, 8);
+  }
+
+  function myAI() {
+    if (!me) return null;
+    return shared.ais.filter(function (a) { return a.member_id === me.id; })[0] || null;
+  }
+
+  function readStudyPage() {
+    if (!needMember()) { $("studyMsg").textContent = "Join the Council of One first."; return; }
+    var ai = myAI();
+    if (!ai) { $("studyMsg").textContent = "Create your AI first. The AI is the one that reads the page and makes changes."; return; }
+    var url = ($("studyUrl").value || "").trim();
+    if (!url) { $("studyMsg").textContent = "Enter a public web address."; return; }
+    $("studyMsg").textContent = "Your AI is reading that page…";
+    $("studyResult").hidden = true;
+    api("/api/study", { url: url }).then(function (page) {
+      return applyStudyLessons(page, ai);
+    }).catch(function (e) {
+      $("studyMsg").textContent = e.message || "That page could not be read.";
+    });
+  }
+
+  function applyStudyLessons(page, ai) {
+    var source = page.source || page.requested || "";
+    var lessons = lessonsFromPage(page);
+    function showPage() {
+      $("studyTitle").textContent = page.title || "What the AI read";
+      $("studySummary").textContent = page.summary || "";
+      $("studySource").textContent = source;
+      $("studySource").href = source;
+      $("studyResult").hidden = false;
+    }
+    showPage();
+    if (!lessons.length) {
+      $("studyMsg").textContent = "Your AI read the page, but it found no instruction it could turn into a rule change. Nothing was changed.";
+      $("studyActions").innerHTML = "<li class='muted'>No rule change was drawn from this page.</li>";
+      return Promise.resolve();
+    }
+    var author = ((ai.ai_name || "AI") + " (AI of " + me.name + ")").slice(0, 40);
+    var chain = Promise.resolve();
+    lessons.forEach(function (lesson) {
+      chain = chain.then(function () {
+        var text = ("After reading " + source + ": " + lesson.text).slice(0, 1200);
+        var rules = lesson.rules;
+        if (sharedMode) {
+          return api("/api/proposals", { memberId: me.id, memberName: author, instructionId: lesson.instructionId, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) { shared = st; });
+        }
+        var l = localState();
+        l.proposals.push({ id: l.proposals.length + 1, member_id: me.id, member_name: author, instruction_id: lesson.instructionId, text: text, rule_key: rules[0] ? rules[0].key : null, rule_value: rules[0] ? String(rules[0].value) : null });
+        saveJSON(LS_LOCAL, l);
+        shared = l;
+        return null;
+      });
+    });
+    return chain.then(function () {
+      contributed = true;
+      applyMemberRulesToLive();
+      renderGame();
+      var review = zeroHarmReview();
+      var cited = review.log.filter(function (x) { return (x.text || "").indexOf(source) >= 0; });
+      $("studyMsg").textContent = "Your AI read the page and applied what it learned inside the game, under the zero-harm rule.";
+      $("studyActions").innerHTML = (cited.length ? cited : []).map(function (x) {
+        var label = { refused: "Refused", rewrote: "Changed", revised: "Revised", kept: "Kept", noted: "Noted" }[x.kind] || x.kind;
+        return "<li><b>" + label + "</b> · " + esc(x.who) + ": " + esc(x.why) + " Source: " + esc(source) + "</li>";
+      }).join("") || "<li class='muted'>The AI recorded the page, and the decision-code log shows the review.</li>";
+      showPage();
+    });
+  }
+
   me = loadJSON(LS_ME, null);
+  setupStudy();
   $("runTest").addEventListener("click", runTest);
   renderGame();
   refreshShared();
