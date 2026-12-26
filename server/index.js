@@ -366,7 +366,7 @@ async function readYouTube(u, source) {
     if (o && o.title) {
       const t = clean(o.title, 300);
       const text = "Video title: " + t + (o.author_name ? ". Channel: " + clean(o.author_name, 120) : "") + ".";
-      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false };
+      return { title: "Video: " + t, summary: text + " The description and captions could not be read.", excerpt: text, source, requested: source, kind: "video", captions: false, debug: { status: res.status, err: res.error ? String(res.error.message) : null, len: res.body.length, head: res.body.slice(0, 200) } };
     }
     throw Object.assign(new Error("YouTube did not provide this video's text. It may be private, removed, or unavailable. Nothing was changed."), { status: 400 });
   }
