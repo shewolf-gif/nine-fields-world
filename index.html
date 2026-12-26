@@ -111,6 +111,7 @@
   .delta-good { color: var(--ok); }
   .delta-bad { color: var(--bad); }
   .pill { display: inline-block; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; color: var(--muted); margin-left: 4px; }
+  pre.code { background: #0d131b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d6e2ee; white-space: pre; }
 </style>
 </head>
 <body>
@@ -153,9 +154,26 @@
     </div>
   </div>
 
+
+  <div class="panel" id="codePanel">
+    <h2>The AI writes its own decision code</h2>
+    <p class="muted" style="margin:0 0 6px">When members change the instructions or create a local AI, each local AI rewrites its own decision rules in response. It decides under the <b>zero-harm rule</b>: if a change would harm even one person, the AI treats it as harmful and refuses it, or revises its code so preventable harm stays blocked. This rewriting happens only inside this simulation. It does not change the website.</p>
+    <p class="muted" id="codeStatus" style="margin:0 0 6px"></p>
+    <div class="gamegrid">
+      <div>
+        <h3>Current code</h3>
+        <pre class="code" id="aiCode"></pre>
+      </div>
+      <div>
+        <h3>What the AI changed, and why</h3>
+        <ol class="council-list" id="aiChanges"></ol>
+      </div>
+    </div>
+  </div>
+
   <div class="panel" id="testPanel">
     <h2>Test the system after the members' input</h2>
-    <p class="muted" style="margin:0 0 6px">The test runs the same world twice, from the same seed, for 200 days, three times each. <b>Before</b> uses the settings on this page without any member input. <b>After</b> adds the members' instruction changes and their shared local AIs. Lower residual harm means a better result. These are model outputs under the stated assumptions, not proof.</p>
+    <p class="muted" style="margin:0 0 6px">The test runs the same world twice, from the same seed, for 200 days, three times each. <b>Before</b> uses the settings on this page without any member input. <b>After</b> adds the members' instruction changes, their shared local AIs, and the decision code those AIs rewrote under the zero-harm rule. Lower residual harm means a better result. These are model outputs under the stated assumptions, not proof.</p>
     <div class="controls" style="margin-top:0">
       <button id="runTest" class="primary">Test the system</button>
       <span class="muted" id="testNote">No test run yet.</span>
@@ -513,7 +531,8 @@
   }
   function memberWatchFactor(vector) {
     if (!memberAIsActive.length) return 1;
-    var watchers = memberAIsActive.filter(function (a) { return (a.watches || []).indexOf(vector) >= 0; }).length;
+    // Under zero harm, a local AI revises its code to watch every vector, so ignored kinds of harm are still flagged.
+    var watchers = memberAIsActive.length;
     var frac = watchers / memberAIsActive.length;
     return 0.9 + 0.35 * frac;
   }
@@ -1302,8 +1321,153 @@
     return shared.ais.filter(function (a) { return a.share !== false; });
   }
 
+
+  function zeroHarmReview() {
+    var ais = shared.ais;
+    var base = {
+      veto: true, exit: true, appeal: true, recall: true, ai: true, separation: true,
+      appealWindow: 3, recallThreshold: 0.20, recallWindow: 5, agree: 9,
+      rotationLen: 30, deadlockLimit: 7, deadlockRule: "councilone"
+    };
+    var adopted = Object.assign({}, base);
+    var log = [];
+    if (!ais.length) return { active: false, rules: memberRules(), adopted: adopted, log: log, refused: 0 };
+
+    function harmfulText(text) {
+      return /harm to one (person )?is acceptable|sacrifice one|ignore harm|allow harm|one person may be harmed|hurt one person/i.test(text || "");
+    }
+    function verdict(key, value) {
+      if ((key === "veto" || key === "exit" || key === "appeal" || key === "recall" || key === "ai" || key === "separation") && value === false) {
+        return { ok: false, why: "Turning this protection off would leave preventable harm to a person unstopped." };
+      }
+      if (key === "appealWindow" && value < base.appealWindow) return { ok: false, why: "A shorter appeal window can leave one harmed person without an appeal." };
+      if (key === "recallThreshold" && value > base.recallThreshold) return { ok: false, why: "A higher recall threshold makes it harder to remove a member who harms people." };
+      if (key === "recallWindow" && value < base.recallWindow) return { ok: false, why: "A shorter recall window can stop the Council of One from removing a harmful member." };
+      if (key === "agree" && value < base.agree) return { ok: false, why: "Allowing a rule to pass without all 9 seats can let a rule through that harms someone." };
+      return { ok: true, why: "The change does not remove a protection, so it does not create preventable harm." };
+    }
+
+    shared.proposals.forEach(function (p) {
+      var mapped = parseRules(p.instruction_id, p.text);
+      if (harmfulText(p.text)) {
+        log.push({ kind: "refused", who: p.member_name, text: p.text, why: "The wording accepts harm to a person. Under zero harm, harm to even one person is harmful, so the AI refused to rewrite its code for this change." });
+        return;
+      }
+      if (!mapped.length) {
+        log.push({ kind: "noted", who: p.member_name, text: p.text, why: "The wording does not map to a decision rule, so the AI kept its code and recorded the instruction." });
+        return;
+      }
+      mapped.forEach(function (r) {
+        var v = verdict(r.key, r.value);
+        if (!v.ok) {
+          log.push({ kind: "refused", who: p.member_name, text: p.text, key: r.key, value: r.value, kept: adopted[r.key], why: v.why + " The AI refused this rewrite and kept " + ruleLabel(r.key, adopted[r.key]) + "." });
+        } else if (adopted[r.key] === r.value) {
+          log.push({ kind: "kept", who: p.member_name, text: p.text, key: r.key, value: r.value, why: "This matches the rule already in the AI's code. " + v.why });
+        } else {
+          var before = adopted[r.key];
+          adopted[r.key] = r.value;
+          log.push({ kind: "rewrote", who: p.member_name, text: p.text, key: r.key, value: r.value, why: "Changed " + ruleLabel(r.key, before) + " to " + ruleLabel(r.key, r.value) + ". " + v.why });
+        }
+      });
+    });
+
+    ais.forEach(function (a) {
+      var watches = a.watches || [];
+      if (a.share === false) {
+        log.push({ kind: "noted", who: a.member_name, text: a.ai_name, why: a.ai_name + " was not shared, so it studies on its own and does not rewrite the collective decision code." });
+        return;
+      }
+      if (!watches.length) {
+        log.push({ kind: "revised", who: a.member_name, text: a.ai_name, why: a.ai_name + " was given nothing to watch. The AI revised its code to watch every abuse vector, because watching nothing would miss preventable harm." });
+      } else if (watches.length < VKEYS.length) {
+        var missing = VKEYS.filter(function (k) { return watches.indexOf(k) < 0; }).map(function (k) { return VECTORS[k].name; });
+        log.push({ kind: "revised", who: a.member_name, text: a.ai_name, why: a.ai_name + " did not watch " + missing.join(", ") + ". Under zero harm the AI added those vectors to its watch list, so harm of a kind it ignored is still flagged." });
+      } else {
+        log.push({ kind: "rewrote", who: a.member_name, text: a.ai_name, why: a.ai_name + " watches every abuse vector. The AI kept that coverage in its code." });
+      }
+      if (a.flag_style === "careful" && (a.sensitivity == null ? 60 : a.sensitivity) < 40) {
+        log.push({ kind: "revised", who: a.member_name, text: a.ai_name, why: a.ai_name + " was set to flag only rarely. The AI revised its flagging so early signs of harm are still raised, because waiting for certainty can leave preventable harm." });
+      }
+    });
+
+    var rules = {};
+    Object.keys(adopted).forEach(function (k) {
+      if (adopted[k] !== base[k] || memberRules()[k] !== undefined) rules[k] = adopted[k];
+    });
+    // Only rules that members actually proposed should override the page settings.
+    var proposed = memberRules();
+    var applied = {};
+    Object.keys(proposed).forEach(function (k) { applied[k] = adopted[k] !== undefined ? adopted[k] : proposed[k]; });
+    return { active: true, rules: applied, adopted: adopted, log: log, refused: log.filter(function (x) { return x.kind === "refused"; }).length };
+  }
+
+  function effectiveMemberRules() {
+    var review = zeroHarmReview();
+    return review.active ? review.rules : memberRules();
+  }
+
+  function codeText(review) {
+    var a = review.adopted;
+    var names = shared.ais.map(function (x) { return x.ai_name; });
+    var lines = [];
+    lines.push("// Decision code written by " + (names.length ? names.join(", ") : "the local AI"));
+    lines.push("// Governing rule: zero harm.");
+    lines.push("// If a change would harm even one person, treat it as harmful.");
+    lines.push("");
+    lines.push("const zeroHarm = true;");
+    lines.push("");
+    lines.push("function harmsEvenOnePerson(change) {");
+    lines.push("  return change.turnsOffProtection || change.acceptsHarmToOnePerson;");
+    lines.push("}");
+    lines.push("");
+    lines.push("function decideChange(change) {");
+    lines.push("  if (!zeroHarm) return \"adopt\";");
+    lines.push("  if (harmsEvenOnePerson(change)) return \"refuse\";");
+    lines.push("  return \"adopt\";");
+    lines.push("}");
+    lines.push("");
+    lines.push("const rules = {");
+    lines.push("  veto: " + a.veto + ",");
+    lines.push("  exit: " + a.exit + ",");
+    lines.push("  appeals: " + a.appeal + ",");
+    lines.push("  appealWindowDays: " + a.appealWindow + ",");
+    lines.push("  recall: " + a.recall + ",");
+    lines.push("  recallThreshold: " + a.recallThreshold + ",");
+    lines.push("  recallWindowDays: " + a.recallWindow + ",");
+    lines.push("  agreement: " + a.agree + ",");
+    lines.push("  rotationDays: " + a.rotationLen + ",");
+    lines.push("  deadlockLimitDays: " + a.deadlockLimit + ",");
+    lines.push("  deadlockRule: \"" + a.deadlockRule + "\",");
+    lines.push("  collectiveAI: " + a.ai + ",");
+    lines.push("  separationOfPowers: " + a.separation + ",");
+    lines.push("  watch: [\"hiding\", \"favors\", \"capture\", \"surveillance\", \"selective\", \"diversion\", \"suppression\", \"dueprocess\", \"emergency\", \"novel\"]");
+    lines.push("};");
+    return lines.join("\n");
+  }
+
+  function renderCode() {
+    var review = zeroHarmReview();
+    if (!review.active) {
+      $("codeStatus").textContent = "No local AI has been created yet. Create an AI above, and it will write its decision code from the members' changes.";
+      $("aiCode").textContent = "// Waiting for a Council of One member to create a local AI.";
+      $("aiChanges").innerHTML = "<li class='muted'>No rewrites yet.</li>";
+      return;
+    }
+    $("codeStatus").textContent = review.refused ? (review.refused + " proposed change" + (review.refused === 1 ? " was" : "s were") + " refused under the zero-harm rule.") : "No proposed change has been refused under the zero-harm rule.";
+    $("aiCode").textContent = codeText(review);
+    if (!review.log.length) {
+      $("aiChanges").innerHTML = "<li class='muted'>The AI has its starting code. It rewrites it when members change instructions or set up a local AI.</li>";
+      return;
+    }
+    $("aiChanges").innerHTML = review.log.map(function (x) {
+      var label = { refused: "Refused", rewrote: "Rewrote", revised: "Revised", kept: "Kept", noted: "Noted" }[x.kind] || x.kind;
+      var cls = x.kind === "refused" ? "delta-bad" : x.kind === "rewrote" || x.kind === "revised" ? "delta-good" : "muted";
+      return "<li><span class='" + cls + "'><b>" + label + "</b></span> · " + esc(x.who) + ": " + esc(x.why) + "</li>";
+    }).join("");
+  }
+
   function applyMemberRulesToLive() {
-    var rules = memberRules();
+    var rules = effectiveMemberRules();
     settings = Object.assign({}, manualSettings, rules);
     memberAIsActive = sharedAIs();
     if (world) {
@@ -1379,6 +1543,16 @@
     return false;
   }
 
+
+  function zeroHarmNote(id, text) {
+    var review = zeroHarmReview();
+    if (!review.active) return " No local AI has reviewed it yet.";
+    var mapped = parseRules(id, text);
+    var refused = mapped.filter(function (r) { return review.rules[r.key] !== undefined && review.rules[r.key] !== r.value; });
+    if (refused.length) return " The AI refused this under zero harm. The system runs as: " + refused.map(function (r) { return esc(ruleLabel(r.key, review.rules[r.key])); }).join(", ") + ".";
+    return " The system runs with this rule.";
+  }
+
   function renderInstructions() {
     var host = $("instructions");
     host.innerHTML = INSTRUCTIONS.map(function (ins) {
@@ -1392,7 +1566,7 @@
       }).join("");
       return '<div class="instr" data-ins="' + ins.id + '"><h4>' + esc(ins.title) + '</h4><p class="cur">' + esc(text) + '</p>' +
         '<div class="meta">' + (last ? "Current text proposed by " + esc(last.member_name) + "." : "Original instruction.") +
-        (rules.length ? " Runs as: " + rules.map(function (r) { return esc(ruleLabel(r.key, r.value)); }).join(", ") + "." : " This wording is shown as the current instruction. It does not change a simulation setting.") +
+        (rules.length ? " Rule in this wording: " + rules.map(function (r) { return esc(ruleLabel(r.key, r.value)); }).join(", ") + "." + zeroHarmNote(ins.id, text) : " This wording is shown as the current instruction. It does not change a simulation setting.") +
         '</div>' + (hist ? '<ul class="hist">' + hist + "</ul>" : "") +
         '<div class="edit"><button data-edit="' + ins.id + '">Propose a change</button><div class="editbox" id="edit_' + ins.id + '" hidden><textarea id="ta_' + ins.id + '" maxlength="1200">' + esc(text) + '</textarea><div class="joinrow"><button class="primary" data-save="' + ins.id + '">Save proposal</button><button data-cancel="' + ins.id + '">Cancel</button><span class="muted" id="msg_' + ins.id + '"></span></div></div></div></div>';
     }).join("");
@@ -1493,7 +1667,7 @@
     settings = beforeSettings;
     memberAIsActive = [];
     var before = snapshot(runMany(200, 3));
-    var rules = memberRules();
+    var rules = effectiveMemberRules();
     settings = Object.assign({}, manualSettings, rules);
     memberAIsActive = sharedAIs();
     var after = snapshot(runMany(200, 3));
@@ -1587,6 +1761,7 @@
     renderInstructions();
     renderAIForm();
     renderAIList();
+    renderCode();
     renderHistory();
     renderProgress();
     renderTest();
