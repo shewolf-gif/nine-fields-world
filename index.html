@@ -337,6 +337,7 @@
   .collective-suggestions { margin-bottom: 14px; }
   #collectivePanel { overflow-wrap: anywhere; }
   .gf-collective-invite { margin-bottom: 12px; align-items: center; }
+  #transcriptBox label { margin-right: 6px; }
 </style>
 </head>
 <body>
@@ -5088,7 +5089,7 @@ function studyProposalRules(p) {
       }
     } else if (topic === "protection") {
       reply = "The nine councils and the collective oversight AI check for abuse. They try to stop it before harm occurs. A harmed person can appeal within " + rules.appealWindow +
-        " days, and the Council of One can veto decisions, recall council members, or exit the system. Any abuse that remains unresolved is recorded as residual harm. Under zero harm, even one harmed person matters. " + chatWorldSummary();
+        " days. The Council of One can veto decisions and recall council members, and each person can exit the system. Any abuse that remains unresolved is recorded as residual harm. Under zero harm, even one harmed person matters. " + chatWorldSummary();
     } else if (topic === "zero") {
       reply = "Zero harm means I refuse anything that harms even one person. Turning off appeals, veto, exit, recall, collective oversight, or separation of powers is refused. Shorter appeal or recall windows, a higher recall threshold, and agreement below 9 of 9 are also refused under the shared review rules.";
       var views = ais.filter(function(a){return a.harm_view && safeAIText(a.harm_view);}).slice(0,5);
