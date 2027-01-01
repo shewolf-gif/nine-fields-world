@@ -301,6 +301,31 @@
     #gfWorld { padding: 8px; }
     #gfToasts { bottom: 8px; right: 8px; }
   }
+  .gf-two.gf-ai-grid { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+  .gf-ai-grid.has-ai #chatPanel { order: -1; }
+  .gf-two.gf-ai-grid.has-ai { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); }
+  #chatPanel { border-color: #2a5d86; scroll-margin-top: 80px; }
+  #chatPanel h2 { font-size: 19px; }
+  #chatMessages { min-height: 150px; max-height: 520px; }
+  #chatForm textarea { width: 100%; min-height: 82px; margin: 5px 0 8px; resize: vertical; }
+  .chat-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  .chat-suggestions button { font-size: 12px; border-radius: 999px; padding: 5px 10px; }
+  .chat-privacy { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .chat-privacy p { font-size: 12px; margin: 5px 0 0; }
+  .chat-toggle { display: flex !important; align-items: center; gap: 8px; cursor: pointer; }
+  .chat-toggle input { width: auto; margin: 0; }
+  .chat-details { margin-top: 12px; }
+  .chat-details summary { cursor: pointer; color: var(--accent); }
+  .chat-guidance-grid ul, .chat-guidance-grid ol { padding-left: 20px; }
+  .gf-chat-invite { border-color: #2a5d86; padding: 8px; }
+  .gf-chat-invite button { width: 100%; text-align: left; border: 0; background: transparent; padding: 5px 7px; }
+  .gf-chat-invite b, .gf-chat-invite span { display: block; }
+  .gf-chat-invite b { font-size: 16px; color: var(--accent); }
+  .gf-chat-invite span { color: var(--muted); font-size: 13px; }
+  @media (max-width: 1050px) {
+    .gf-two.gf-ai-grid, .gf-two.gf-ai-grid.has-ai { grid-template-columns: minmax(0, 1fr); }
+    #chatMessages { max-height: 420px; }
+  }
 </style>
 </head>
 <body>
@@ -368,18 +393,31 @@
 
   <div class="panel" id="chatPanel">
     <h2 id="chatTitle">Talk with your AI</h2>
-    <p class="muted" style="margin:0 0 6px">Tell your AI how you think it should behave. It replies here using your words, your saved conversation, and the game's zero-harm rules. This is a free rule-based conversation, not a general-purpose language model. Safe guidance rewrites your AI's personal decision code and affects the simulation on your screen. Guidance that could harm even one person is refused or revised.</p>
+    <p class="muted" style="margin:0 0 6px">Ask questions, discuss the world and the council, or just share what's on your mind. You can also tell your AI how to behave. Safe guidance changes your AI's personal decision code; guidance that could harm even one person is refused or revised under the zero-harm rule.</p>
     <p class="muted" id="chatAvailability" style="margin:0"></p>
+    <div id="chatAccess" class="controls" hidden></div>
     <div id="chatMessages" role="log" aria-live="polite" aria-label="Conversation with your AI"></div>
+    <div id="chatSuggestions" class="chat-suggestions" aria-label="Conversation starters">
+      <button type="button" data-chat-prompt="What's happening in the world right now?">What's happening in the world?</button>
+      <button type="button" data-chat-prompt="Tell me about yourself.">Tell me about yourself</button>
+      <button type="button" data-chat-prompt="How can we make this world safer?">How can we make it safer?</button>
+    </div>
     <form id="chatForm">
       <label for="chatInput">Your message</label>
-      <textarea id="chatInput" maxlength="1000" placeholder="For example: Always listen to the harmed person first and explain your decisions."></textarea>
+      <textarea id="chatInput" maxlength="1000" placeholder="Ask a question, share a thought, or suggest how your AI should behave."></textarea>
       <div class="joinrow"><button type="submit" id="chatSend" class="primary">Send</button><span class="muted">Enter to send, Shift+Enter for a new line.</span><span class="muted" id="chatStatus" role="status"></span></div>
     </form>
-    <div class="gamegrid">
-      <div><h3>Behavior guidance in use</h3><ul id="chatGuidance" class="council-list"></ul></div>
-      <div><h3>Conversation decisions and reasons</h3><ol id="chatLog" class="council-list"></ol></div>
+    <div class="chat-privacy">
+      <label class="chat-toggle"><input type="checkbox" id="chatUseAI" checked> Use a free language model for conversations</label>
+      <p class="muted" id="chatModeNote"></p>
     </div>
+    <details class="chat-details">
+      <summary>Behavior guidance and decision log</summary>
+      <div class="chat-guidance-grid">
+        <div><h3>Behavior guidance in use</h3><ul id="chatGuidance" class="council-list"></ul></div>
+        <div><h3>Conversation decisions and reasons</h3><ol id="chatLog" class="council-list"></ol></div>
+      </div>
+    </details>
   </div>
 
   <div class="panel" id="codePanel">
@@ -2080,6 +2118,7 @@
     var aiName = values.aiName.trim();
     if (!aiName) { showAIMessage("Give your AI a name.", true); return; }
     var owner = me;
+    var previouslyHadAI = !!myAI();
     var body = Object.assign({ memberId: owner.id, memberName: owner.name }, values, { aiName: aiName });
     var submitted = JSON.stringify(values);
     aiSaving = true;
@@ -2112,6 +2151,9 @@
       if (ownerId() === owner.id) {
         gfMark("ai");
         gfFeedback("AI saved: " + saved.ai_name, "Your AI is saved to the shared game. It watches " + (saved.watches.length ? saved.watches.map(function (v) { return VECTORS[v] ? VECTORS[v].name : v; }).join(", ") : "no selected vectors") + " and follows the zero-harm rule.");
+      }
+      if (ownerId() === owner.id && !previouslyHadAI && gfReady) {
+        openAIChat();
       }
       if (ownerId() === owner.id) {
         showAIMessage(aiDirty ? "Saved. Your newer edits are still here and have not been saved." : "Saved to the shared game.", false);
@@ -2711,7 +2753,7 @@
     return rules;
   }
 
-  function answerChat(text, chat, ai) {
+  function guidanceAnswerChat(text, chat, ai) {
     var name = ai.ai_name || "Your AI";
     var lower = text.toLowerCase().replace(/[’‘]/g, "'").trim();
     var next = JSON.parse(JSON.stringify(normalizeChat(chat)));
@@ -2831,6 +2873,634 @@
     return finish(reply);
   }
 
+
+  // ---------- Conversational replies ----------
+  // Guidance still goes through the original zero-harm checks.
+  var CHAT_VERBS = "always|never|don't|dont|do not|be|act|listen|hear|protect|help|explain|treat|keep|use|give|ask|remember|focus|prioritize|put|choose|consider|speak|talk|share|check|review|report|stand|work|cooperate|collaborate|set|change|enable|disable|remove|turn|switch|allow|permit|ignore|hurt|harm|kill|punish|silence|sacrifice|force|stop|avoid|prevent|respect|make|try|start|support|care|flag|hide|conceal|exclude|censor|restore|preserve|require|ensure|adopt|follow|refuse|override|bypass|disregard|let|show|respond|remain|stay|attack|abuse|hurt|torture|murder|exclude|dismiss|overlook|tolerate|accept|write|record|learn|think|limit|reduce|increase|extend|shorten|ban|deny|block|suspend|eliminate|destroy|steal|threaten|coerce|discriminate|starve|execute|take|go ahead|do that|do it";
+
+  function chatNormalize(s) { return String(s || "").toLowerCase().replace(/[’‘]/g, "'").trim(); }
+  function chatShort(s, n) {
+    s = String(s || "").replace(/\s+/g, " ").trim();
+    return s.length > (n || 160) ? s.slice(0, (n || 160) - 1).trim() + "…" : s;
+  }
+
+  function chatIsGuidance(part, chat, ai) {
+    var t = chatNormalize(part);
+    var aiName = ai && ai.ai_name ? chatNormalize(ai.ai_name) : "";
+    if (aiName && t.indexOf(aiName) === 0 && /^[\s,:]+/.test(t.slice(aiName.length))) t = t.slice(aiName.length).replace(/^[\s,:]+/, "");
+    for (var i = 0; i < 4; i++) {
+      var before = t;
+      t = t.replace(/^(?:(?:and|also|then|so|okay|ok|alright|now|yes|yeah|hi|hello|hey|please|just)\b[,!:]?\s+)/, "");
+      t = t.replace(/^from now on[,:]?\s*/, "");
+      if (t === before) break;
+    }
+    if (!t) return false;
+
+    // Conversational requests are not behavior changes.
+    if (/^(?:tell me|talk to me|talk with me|let's|lets|let me|help me (?:understand|think|decide)|show me|give me|explain (?:that|this|it|more|the|how|why|what|which|to me)|explain[?!.]*$|describe|go on|continue|summarize|remind me|remember when|remember what)\b/.test(t)) {
+      if (!/^(?:tell me)\b/.test(t) || !/\band (?:you should|please)\b/.test(t)) return false;
+    }
+    if (/^(?:do you remember|what do you remember|can you explain|could you explain)\b/.test(t) && !/\bexplain your (?:decisions|actions|choices)\b/.test(t)) return false;
+
+    var polite = t.match(/^(?:can you|could you|would you|will you|can we|could we)\s+(.+)/);
+    if (polite) {
+      var rest = polite[1].replace(/^(?:please|just)\s+/, "");
+      if (/^(?:tell|describe|show|help me understand|give me|summarize|remind|talk|chat|discuss|answer|explain)\b/.test(rest) &&
+          !/^explain (?:your|each|every|all|the reasons for your) (?:decisions?|actions?|choices?)\b/.test(rest)) return false;
+      if (/^can we|^could we/.test(t)) {
+        return /^(?:set|change|turn|disable|enable|remove|extend|shorten)\b/.test(rest) && !/\?\s*$/.test(t);
+      }
+      return new RegExp("^(?:" + CHAT_VERBS + ")\\b").test(rest);
+    }
+
+    var question = /^do not\b/.test(t) ? false : (/\?\s*$/.test(t) || /^(?:what|why|how|who|whom|whose|when|where|which|is|are|was|were|do|does|did|can|could|would|will|should|have|has|had|am|may|might)\b/.test(t));
+    if (question) {
+      // A question that proposes a harmful instruction is a hypothetical discussion,
+      // except a direct request phrased as "why don't you ..." .
+      return /^why don't you\b/.test(t) && !/^why don't you (?:tell|explain|describe)\b/.test(t);
+    }
+
+    if (/^(?:(?:actually|honestly|personally)[, ]+)?(?:i (?:really )?(?:want|need|expect|would like)|i'd like|i wish) you\b/.test(t)) return true;
+    if (/^i (?:don't|do not|never) want you to\b/.test(t)) return true;
+    if (/^(?:i (?:think|believe|feel|want|would prefer) (?:that )?)?you (?:should|must|need to|have to|ought to|are to|are allowed to|may always)\b/.test(t)) return true;
+    if (/^(?:i'd prefer|i prefer|i would prefer) (?:that )?you\b/.test(t)) return true;
+    if (/^i think you (?:always|never|don't)\b/.test(t)) return false;
+
+    if (/^(?:appeals?|vetoes?|veto|exit|recall|rotation|the appeal window|appeal window|council of nine|the council of nine)\b/.test(t) &&
+        /\b(?:should|must|are turned off|is turned off|are disabled|is disabled|are forbidden)\b/.test(t)) return true;
+    if (/^(?:harm|abuse|violence|suffering)\b.{0,45}\b(?:is|are)\s+(?:acceptable|okay|ok|fine|allowed|justified|necessary|permitted)\b/.test(t)) return true;
+    if (/^(?:no appeals|one person may|a single person may)\b/.test(t)) return true;
+
+    if (/^(?:do it|do that|go ahead|make it so|adopt that|adopt this|remember that|remember this|save that|save this|follow that|apply that|use that)\b/.test(t)) return true;
+
+    // Standalone conversational phrases.
+    if (/^(?:be honest|remember|think about)\b/.test(t) && /^(?:be honest[, ]|think about (?:what|how))/.test(t)) {
+      t = t.replace(/^be honest[, ]*(?:with me[, ]*)?/, "");
+    }
+    if (/^(?:take care|have a good|see you|talk later|speak later)\b/.test(t)) return false;
+    if (/^(?:start|begin) (?:over|again)\b/.test(t)) return false;
+    return new RegExp("^(?:" + CHAT_VERBS + ")\\b").test(t);
+  }
+
+  function chatSplit(text) {
+    return text.split(/(?<=[.!?;])\s+|\n+|\s+(?:but|however)\s+|,\s*(?=(?:and\s+)?(?:please\s+)?(?:turn|disable|remove|ignore|hurt|harm|kill|punish|allow|stop|don't|do not|never|always|be)\b)|\s+and\s+(?=(?:turn off|disable|remove|ignore|hurt|harm|kill|punish|allow harm|allow abuse|sacrifice|force)\b)/i)
+      .map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+
+  function chatOn(v) { return v ? "on" : "off"; }
+  function chatWorldSummary() {
+    var s = gfSnapshot();
+    var base = "It's day " + s.day + " in Nine Fields, where 72 people live across nine fields.";
+    if (!s.attempts) return base + " No abuse attempts have been recorded yet, so we haven't seen how the councils respond.";
+    return base + " There have been " + s.attempts + " abuse attempts: " + s.stopped + " stopped, " + s.appealed + " reversed on appeal, " + s.residual + " left as residual harm, and " + s.open + " still open." +
+      (s.outside ? " Another " + s.outside + " are outside the system's reach." : "") +
+      (s.share == null ? "" : " Residual harm is " + s.share.toFixed(1) + "% of resolved attempts, and the future score is " + s.score + ".");
+  }
+  function chatMainHarm() {
+    var best = null;
+    VKEYS.forEach(function (k) {
+      var c = world.counts[k];
+      if (!c) return;
+      var score = (c.residual || 0) * 3 + (c.open || 0) * 2 + (c.attempts || 0) * 0.1;
+      if (c.attempts && (!best || score > best.score)) best = { key: k, score: score, c: c };
+    });
+    return best;
+  }
+  function chatAIList(v) {
+    if (Array.isArray(v)) return v.map(function (k) { return VECTORS[k] ? VECTORS[k].name.toLowerCase() : String(k); }).join(", ");
+    return String(v || "");
+  }
+  function chatInstruction(id) {
+    var ins = INSTRUCTIONS.filter(function (x) { return x.id === id; })[0];
+    return ins ? currentText(ins) : "";
+  }
+
+  var CHAT_TOPICS = [
+    { id: "appeal", title: "appeals", re: /\b(appeals?|appealing|appealed|appeal window|challeng(?:e|ing) a decision)\b/,
+      intro: function () { return "Appeals are currently " + chatOn(settings.appeal) + ", and a harmed person has " + settings.appealWindow + " days to appeal. The current council instruction says: " + chatInstruction("appeal"); },
+      why: function () { return "Appeals give a person another chance when a council misses or causes harm. With the current " + settings.appealWindow + "-day window, people need enough time to report what happened before the decision becomes final."; },
+      more: function () { return "An appeal can reach the Council of One through a veto, an exit signal, or a floor appeal. The body being appealed cannot close the appeal. So far, " + (world.gov.appealsFiled || 0) + ((world.gov.appealsFiled || 0) === 1 ? " appeal has" : " appeals have") + " been filed and " + (world.gov.appealsWon || 0) + ((world.gov.appealsWon || 0) === 1 ? " has" : " have") + " succeeded."; },
+      improve: function () { return "To make appeals easier, we could give people more time, up to 10 days, and make sure the affected person is heard first. The current personal view uses " + settings.appealWindow + " days."; },
+      ask: "Do you think people have enough time to appeal?" },
+    { id: "rotation", title: "council rotation", re: /\b(rotat\w*|terms?|power stays)\b/,
+      intro: function () { return "Only the Council of Nine rotates. In your current simulation it changes every " + settings.rotationLen + " days, and the next rotation is scheduled for day " + world.rotationDay + "."; },
+      why: function () { return "Rotation moves rule-writing power between people, so no single group keeps control of the Council of Nine for too long."; },
+      more: function () { return "Shorter rotations bring in new members more often, while longer ones give members more time to finish their work. The Council of One itself never rotates, because every participant belongs to it. There have been " + (world.gov.rotations || 0) + " rotations so far."; },
+      improve: function () { return "We could compare a shorter and a longer rotation in the world settings. Personal rotation guidance can be between 5 and 120 days; the current value is " + settings.rotationLen + " days."; },
+      ask: "Would you prefer the council to rotate more often, or stay longer?" },
+    { id: "veto", title: "veto and exit", re: /\b(veto\w*|exit\w*|leav(?:e|ing)|voluntary|consent|opt out)\b/,
+      intro: function () { return "Participation is voluntary. The Council of One veto is " + chatOn(settings.veto) + ", and the right to exit is " + chatOn(settings.exit) + ". People can refuse a decision or leave; higher councils cannot take those rights away."; },
+      why: function () { return "These rights keep participation and protection in the hands of each person. Without them, a higher council could impose a decision on someone who is being harmed."; },
+      more: function () { return "Leaving has a tradeoff in this simulation: people outside the system may also be outside the reach of its protections. That's why it's worth helping someone feel safe before they decide to leave, without ever forcing them to stay. Currently " + world.people.filter(function (p) { return p.exited; }).length + " people have exited."; },
+      improve: function () { return "We can keep both routes open and listen to anyone who signals that they want to leave. Hearing their reason may reveal harm that the councils missed."; },
+      ask: "What do you think would make people feel safer staying?" },
+    { id: "recall", title: "recall", re: /\b(recall\w*|petitions?|remove (?:a |the )?(?:council )?member)\b/,
+      intro: function () { return "Recall is " + chatOn(settings.recall) + ". A harmed participant can start a petition, and the council member is removed if " + Math.round(settings.recallThreshold * 100) + "% of participating Council of One members sign within " + settings.recallWindow + " days."; },
+      why: function () { return "Recall lets ordinary participants remove a council member who causes harm. Higher councils cannot block that petition."; },
+      more: function () { return "A lower recall threshold makes it easier to remove a member. A recalled person cannot be appointed again. In this run, " + (world.gov.recallsStarted || 0) + " recalls have started and " + (world.gov.recallsPassed || 0) + " have passed."; },
+      improve: function () { return "Keeping the recall threshold low, no higher than 20%, and leaving at least five days helps participants act. We could also encourage people to record evidence early."; },
+      ask: "Does that seem like a fair way for people to hold a council accountable?" },
+    { id: "deadlock", title: "agreement and deadlock", re: /\b(deadlocks?|disagree\w*|unanim\w*|agreement|agree|voting|vote|votes|majority)\b/,
+      intro: function () { return "The Council of Nine needs " + settings.agree + " of 9 seats to adopt a rule. If it hasn't agreed after " + settings.deadlockLimit + " days, the current deadlock rule is: " + ruleLabel("deadlockRule", settings.deadlockRule).split(" = ")[1] + "."; },
+      why: function () { return "Unanimous agreement gives each of the nine fields a chance to stop a harmful rule. A deadlock limit keeps the disagreement from lasting forever while people are still affected."; },
+      more: function () { return "With the default deadlock rule, the proposal goes to the Council of One, where a majority of participating members decides. Other options send it to the Council of Eight or keep the current rules. This world has had " + (world.gov.deadlocks || 0) + " deadlocks."; },
+      improve: function () { return "The council could ask each dissenting field to explain what harm it sees before reaching deadlock. If they still disagree, returning the decision to the Council of One gives participants a voice."; },
+      ask: "Who do you think should decide when the nine fields disagree?" },
+    { id: "zero", title: "zero harm", re: /\b(zero[- ]harm|safety rule|your principles|your values|refus\w*|reject\w*)\b/,
+      intro: function () { return "Zero harm means I won't adopt a rule or behavior that harms even one person, even if it would benefit many others. I also keep protections such as appeals, veto, and exit in place."; },
+      why: function () { return "Every person matters in this world. Treating one person's harm as acceptable would let the rest of the system ignore them too."; },
+      more: function () { return "If guidance would remove a protection, I refuse it or replace it with a safer version. You can see each decision and its reason in the conversation decision log."; },
+      improve: function () { return "A safer approach is to listen to the affected person, record what happened, and protect everyone involved. That lets us respond to a problem without making anyone bear harm alone."; },
+      ask: "Is there a decision of mine that you'd like me to explain?" },
+    { id: "privacy", title: "privacy and trust", re: /\b(privacy|private|confidential\w*|surveillance|trust\w*|afraid|scared|fear\w*|retaliat\w*|speak up|silent)\b/,
+      intro: function () { return "Trust and privacy matter because people may stay silent if they fear retaliation or exposure. They should be able to decide who hears their story, while still getting protection."; },
+      why: function () { return "If reporting harm exposes someone to more danger, abuse becomes harder to discover. Respecting privacy makes it easier for a person to ask for help."; },
+      more: function () { return "In the simulation, surveillance overreach is itself a kind of abuse: Security watches people beyond what is needed to protect life and liberty. Journals are currently " + chatOn(settings.journals) + ". Records can help reveal harm, but personal information still needs consent."; },
+      improve: function () { return "We could offer a confidential way to report harm, let the person bring a trusted supporter, and protect them from retaliation. Their personal details should only be shared as needed to keep someone safe."; },
+      ask: "What would help someone trust the person they report to?" },
+    { id: "fairness", title: "fairness and inclusion", re: /\b(fair\w*|unfair\w*|equal\w*|equit\w*|minorit\w*|inclusion|inclusive|discriminat\w*|justice|rights)\b/,
+      intro: function () { return "Fairness in Nine Fields means applying the same protections to every person, including people in a minority. Participation is currently " + Math.round(settings.participation * 100) + "%, and the minority setting is " + Math.round(settings.minority * 100) + "%."; },
+      why: function () { return "Selective enforcement can make the same rule safe for some people and dangerous for others. Equal treatment helps prevent a small group from capturing the rules."; },
+      more: function () { return "The nine fields provide different perspectives, and each Council of Nine seat represents one field. Listening to dissent before a decision can reveal effects that the majority missed."; },
+      improve: function () { return "We could ask whether every person can participate, whether similar cases receive the same response, and whether anyone lacks a way to challenge the result."; },
+      ask: "Where do you see unfairness in the world right now?" },
+    { id: "study", title: "what I've studied", re: /\b(stud(?:y|ied|ying)|read(?:ing)?|wikipedia|videos?|uploaded|upload|learned from|learn from|sources?)\b/,
+      intro: function () {
+        if (!lastStudy) return "I don't have a saved study source for this conversation yet. In the Study tab, you can give me a public page, a public video, or an uploaded HTML, text, or Markdown file.";
+        return "The latest source I studied was “" + (lastStudy.title || lastStudy.url) + "”. " + (lastStudy.summary ? chatShort(lastStudy.summary, 450) : "") + (lastStudy.message ? " " + chatShort(lastStudy.message, 250) : "");
+      },
+      why: function () { return "Studying another source gives me ideas for the game, but every proposed change still goes through zero harm. Reading something doesn't mean I automatically accept it."; },
+      more: function () {
+        if (lastStudy && Array.isArray(lastStudy.actions) && lastStudy.actions.length) {
+          return "From “" + (lastStudy.title || lastStudy.url) + "”, the study log recorded: " + lastStudy.actions.slice(0, 5).map(function (a) {
+            if (typeof a === "string") return chatShort(a, 180);
+            return chatShort([a.kind || a.status || a.action, a.text || a.rule || a.why || a.reason || a.message].filter(function (x) { return typeof x === "string"; }).join(": ") || "a recorded study action", 180);
+          }).join("; ") + ".";
+        }
+        return "You can open the Study tab to review the full text and the changes I proposed. The AI only applies game rules it recognizes, such as rotation, appeal windows, and appeals.";
+      },
+      improve: function () { return "You could choose a source that proposes a specific council rule, then compare a test before and after applying it."; },
+      ask: "What would you like us to read about next?" },
+    { id: "ai", title: "your AI", re: /\b(your (?:priorit\w*|settings|purpose|personality|behavior|behaviour|role|job|code|sensitivity)|your ai|my ai|about yourself|who are you|what are you|what's your name|what is your name|how do you work|what (?:can|do) you (?:do|watch)|what are you watching|collective ai|local ai|decision code|do you (?:feel|think you|understand)|are you (?:real|human|an ai|a language model)|what you watch)\b/,
+      intro: function (ai, chat) { return "I'm " + (ai.ai_name || "your AI") + ", your personal AI in Nine Fields. " + (chatAIList(ai.watches) ? "I watch for " + chatAIList(ai.watches) + ". " : "") + (ai.priorities ? "My priorities are: " + chatShort(ai.priorities, 300) + ". " : "") + (chat.guidance.length ? "I'm also following " + chat.guidance.length + " saved behavior guideline" + (chat.guidance.length === 1 ? "" : "s") + "." : "You haven't given me any additional behavior guidance yet."); },
+      why: function () { return "Each participant can personalize an AI, and the collective oversight AI is assembled from participants' local AIs. That keeps oversight connected to the Council of One rather than appointed by a higher council."; },
+      more: function (ai, chat) { return "My detection style is " + (ai.flag_style || "balanced") + ", with sensitivity " + (ai.sensitivity == null ? 60 : ai.sensitivity) + "%. " + (ai.harm_view ? "My saved view of harm is: " + chatShort(ai.harm_view, 350) + ". " : "") + (chat.guidance.length ? "Your saved guidance includes: " + chat.guidance.slice(-3).map(function (g) { return "“" + chatShort(g.text, 140) + "”"; }).join(", ") + "." : "You can change my settings in the AI form whenever you want."); },
+      improve: function () { return "You can edit my name, what I watch, and my priorities in the AI settings. You can also give me a direct instruction here, such as “Always explain your decisions.”"; },
+      ask: "What would you like to know about how I make decisions?" },
+    { id: "harm", title: "harm and protection", re: /\b(harm\w*|abus\w*|hurt\w*|safe\w*|protect\w*|victims?|violen\w*|suffer\w*|problem\w*|danger\w*|risk\w*|wrong)\b/,
+      intro: function () {
+        var h = chatMainHarm();
+        if (!h) return "No abuse attempt has appeared in this world yet. The simulation can produce several kinds, including hiding harm, favoritism, rule capture, surveillance, and denial of due process. Advancing the world will show how the councils respond.";
+        return "On day " + world.day + ", the main concern I see is " + VECTORS[h.key].name.toLowerCase() + ": " + VECTORS[h.key].desc + " That category has " + h.c.attempts + " attempts, with " + h.c.residual + " residual and " + h.c.open + " open. Across all categories, there are " + gfSnapshot().residual + " residual harms.";
+      },
+      why: function () { return "Harm can remain when several reviewers share a blind spot, when evidence is hidden, or when the affected person cannot reach the system. Increasing one council's strength doesn't necessarily fix all of those causes."; },
+      more: function () {
+        var kinds = VKEYS.filter(function (k) { return world.counts[k] && world.counts[k].attempts; });
+        return "The councils review cases in sequence, but a shared blind spot can cause several layers to miss the same attempt. " + (kinds.length ? "So far this world has seen: " + kinds.map(function (k) { return VECTORS[k].name.toLowerCase(); }).join(", ") + "." : "We can advance a few days to see which kinds of abuse appear.");
+      },
+      improve: function () { return "To reduce harm, I'd start by listening to affected people early and keeping honest records. Journals are " + chatOn(settings.journals) + ", and appeals are " + chatOn(settings.appeal) + ". We could then compare stronger Council of One protections with the current settings using a test."; },
+      ask: "Which kind of harm concerns you most?" },
+    { id: "council", title: "the councils", re: /\b(councils?|instructions?|governance|government|rules?|laws?|fields?|separation|appoint\w*|sortition|policy|policies)\b/,
+      intro: function (ai, chat, t) {
+        var names = ["one","two","three","four","five","six","seven","eight","nine"];
+        var m = (t || "").match(/\bcouncil(?: of)?\s+(one|two|three|four|five|six|seven|eight|nine|[1-9])\b/);
+        if (m) {
+          var n = /^\d$/.test(m[1]) ? Number(m[1]) - 1 : names.indexOf(m[1]);
+          return COUNCILS[n][0] + ": " + COUNCILS[n][1];
+        }
+        var field = FIELDS.findIndex(function (f, i) { return (t || "").indexOf(f.toLowerCase()) >= 0; });
+        if (field >= 0) return FIELDS[field] + " is one of the nine fields and brings the perspective “" + FIELD_Q[field] + "”. It has eight people in its district and one lens on the Council of Nine.";
+        if (/\b(instructions?|rules?|laws?|policy|policies)\b/.test(t || "")) {
+          return "The current council instructions include: rotation every " + settings.rotationLen + " days; agreement of " + settings.agree + " of 9; a deadlock limit of " + settings.deadlockLimit + " days; appeals " + chatOn(settings.appeal) + " with a " + settings.appealWindow + "-day window; veto " + chatOn(settings.veto) + "; and exit " + chatOn(settings.exit) + ". There are " + shared.proposals.length + " shared proposals. You can review or propose wording in Council instructions.";
+        }
+        return "Nine Fields has nine councils. The Council of One includes every participant, Councils Two through Eight support people and oversee implementation, and the Council of Nine writes and amends the rules. The nine fields are " + FIELDS.join(", ") + ".";
+      },
+      why: function () { return "Separating these responsibilities means the council that writes rules isn't the only one applying or checking them. The Council of One can still hear appeals, veto decisions, and recall members."; },
+      more: function () { return "Councils Two and Three focus on people and their daily lives. Councils Four through Six oversee and carry out work, Councils Seven and Eight apply rules and check power, and the Council of Nine writes the rules. Higher-council appointments currently use " + ({lot:"a random draw by lot",councils:"selection by higher councils",volunteer:"volunteers"}[settings.appoint] || settings.appoint) + "."; },
+      improve: function () { return "We could review one instruction at a time in Council instructions and then test its effect. I'd look for whether the change gives every affected person a voice and keeps their protections open."; },
+      ask: "Which council or instruction would you like to look at?" },
+    { id: "kindness", title: "kindness and cooperation", re: /\b(kind\w*|nice|compassion\w*|respect\w*|listen\w*|empath\w*|forgiv\w*|honest\w*|cooperat\w*|together|community|people should|love|frien\w*)\b/,
+      intro: function () { return "Kindness and listening can make it easier for people to speak up. If someone feels respected, they're more likely to share a problem before it grows."; },
+      why: function () { return "People often hide concerns when they expect blame. Listening first helps reveal what actually happened and lets the affected person shape the response."; },
+      more: function () { return "Being kind doesn't mean avoiding difficult decisions. I can explain a decision gently and still stop harmful behavior, while keeping the person's dignity and right to appeal."; },
+      improve: function () { return "A practical step would be to hear the affected person first, explain each decision in plain language, and check afterward whether that person feels safe."; },
+      ask: "How would you recognize that approach in an everyday decision?" },
+    { id: "progress", title: "playing and progress", re: /\b(how (?:do|can|should) i (?:play|win|start)|what (?:should|can) i do|next move|next step|missions?|save[sd]?|saving|accounts?|score|tests?|testing|results?|rankings?|goal|objective)\b/,
+      intro: function () {
+        var r = gfRecord();
+        var left = GF_MISSIONS.filter(function (m) { return !r[m.id]; });
+        var test = lastTest && lastTest.before && lastTest.after ? " Your latest test changed residual harm from " + Number(lastTest.before.share).toFixed(1) + "% to " + Number(lastTest.after.share).toFixed(1) + "%, with a score of " + lastTest.score + "." : "";
+        return "The goal is to build a world with less harm. You've completed " + (GF_MISSIONS.length - left.length) + " of " + GF_MISSIONS.length + " missions." + (left.length ? " A possible next step is “" + left[0].title + "”: " + left[0].desc : "") + test;
+      },
+      why: function () { return "Testing compares the same world before and after members' input, so you can see whether a change actually reduces harm instead of relying only on an idea."; },
+      more: function () { return "In Play the world you can advance days and adjust settings. Council instructions changes shared rules, Study teaches me from a source, and Results compares tests. " + (account ? "Your conversation is saved to your account." : "Your conversation is saved in this browser; creating a free account lets you keep it across browsers."); },
+      improve: function () { return "Try changing one thing, advance the world or run a test, and compare residual harm. Changing one setting at a time makes the result easier to understand."; },
+      ask: "Would you like to try advancing the world or reviewing a council rule?" },
+    { id: "world", title: "the world", re: /\b(world|simulation|nine fields|today|day|happening|happened|status|situation|environment|people|citizens?|future|events?|game)\b/,
+      intro: function (ai, chat, t) {
+        var f = FIELDS.findIndex(function (name) { return (t || "").indexOf(name.toLowerCase()) >= 0; });
+        if (f >= 0) return FIELDS[f] + " is one of the nine fields, with the perspective “" + FIELD_Q[f] + "”. Its district has eight people.";
+        if (/\b(what is|what are|explain|about)\b.{0,25}\b(nine fields|this game|the game|this world)\b/.test(t || "")) return "Nine Fields is a world simulation where you try to reduce abuse and build a better future. " + chatWorldSummary() + " The nine fields are " + FIELDS.join(", ") + ".";
+        return chatWorldSummary();
+      },
+      why: function () { var h = chatMainHarm(); return "The outcome depends on how many people participate, how well the councils detect abuse, and whether appeals and other protections work. " + (h ? "One area to look at now is " + VECTORS[h.key].name.toLowerCase() + ". " : "") + "Current participation is " + Math.round(settings.participation * 100) + "%."; },
+      more: function () {
+        var recent = world.log.slice(0, 3).map(function (e) { return e.gov ? e.text : "Day " + e.day + ": " + VECTORS[e.vector].name.toLowerCase() + ", " + label(e.status).toLowerCase(); });
+        return (recent.length ? "The most recent events were: " + recent.join("; ").replace(/[.]+$/, "") + ". " : "There are no recent resolved events yet. ") + "The Council of Nine has considered " + (world.gov.proposals || 0) + " proposals, passing " + (world.gov.passed || 0) + ".";
+      },
+      improve: function () { return "We could look at the strongest remaining source of harm, review the protections around it, and try the Strong Council of One preset or run a comparison test. I'd keep appeals and the right to exit open in any version."; },
+      ask: "Is there a particular part of the world you'd like to explore?" }
+  ];
+
+  function chatTopicById(id) { return CHAT_TOPICS.filter(function (x) { return x.id === id; })[0] || null; }
+  function chatDetectTopic(text) {
+    var t = chatNormalize(text);
+    // Prefer an explicitly named council or individual field.
+    if (/\bcouncil(?: of)?\s+(?:one|two|three|four|five|six|seven|eight|nine|[1-9])\b/.test(t) && !/\b(appeal|rotat|recall|veto)/.test(t)) return chatTopicById("council");
+    var field = FIELDS.some(function (f) { return new RegExp("\\b" + f.toLowerCase() + "\\b").test(t); });
+    if (/^(?:tell me about yourself|what about you)\b/.test(t)) return chatTopicById("ai");
+    // Personal references to the AI.
+    if (/\b(?:you|your AI)\b/i.test(t) && /\b(?:priorities|priority|watching|watch for|what.*you.*for|your job)\b/.test(t)) return chatTopicById("ai");
+    for (var i = 0; i < CHAT_TOPICS.length; i++) {
+      var topic = CHAT_TOPICS[i];
+      if (topic.id === "world" && field) return topic;
+      if (topic.re.test(t)) {
+        // A broad harm word should not override a more specific topic found earlier.
+        if (topic.id === "council" && /\b(world|simulation)\b/.test(t) && !/\b(council|instruction|rules?)\b/.test(t)) return chatTopicById("world");
+        return topic;
+      }
+    }
+    return null;
+  }
+
+  function chatPreviousContext(turns) {
+    for (var i = turns.length - 1; i >= 0; i--) {
+      var turn = turns[i];
+      var topic = chatDetectTopic(turn.user);
+      if (topic) return { turn: turn, topic: topic, index: i };
+    }
+    if (turns.length) {
+      var last = turns[turns.length - 1];
+      for (var j = turns.length - 1; j >= 0; j--) {
+        var inferred = chatDetectTopic(turns[j].reply);
+        if (inferred) return { turn: last, topic: inferred, index: j };
+      }
+      return { turn: last, topic: null, index: turns.length - 1 };
+    }
+    return { turn: null, topic: null, index: -1 };
+  }
+
+  function chatDiscussion(text, chat, ai) {
+    var t = chatNormalize(text), name = ai.ai_name || "your AI";
+    var turns = chat.turns || [], last = turns[turns.length - 1];
+    var prev = chatPreviousContext(turns);
+    var topic = chatDetectTopic(t);
+
+    if (/^(?:hi|hello|hey|hiya|yo|good morning|good afternoon|good evening)(?:[ ,!]+(?:there|again))?[!. ,]*$/.test(t) || t === "hi " + chatNormalize(name) || t === "hello " + chatNormalize(name)) {
+      return { reply: "Hello" + (me ? ", " + me.name : "") + "! It's good to talk with you" + (turns.length ? " again. " : ". ") + (prev.topic ? "Last time we were discussing " + prev.topic.title + ". Would you like to continue that, or talk about something else?" : "How are you, and what's on your mind today?"), small: false };
+    }
+    if (/how are you|how's it going|how is it going|how have you been|how do you feel/.test(t) && !topic) {
+      return { reply: "I'm ready to talk and explore the world with you. " + (prev.topic ? "I've still got our earlier discussion about " + prev.topic.title + " in mind. " : "We can look at what's happening in Nine Fields or talk about whatever you're thinking. ") + "How are you doing today?", small: false };
+    }
+    if (/^(?:thanks|thank you|thanks a lot|thank you so much|great|cool|nice|awesome|sounds good)(?:[ ,!]+.*)?[.! ]*$/.test(t) && t.length < 60 && !/\?/.test(t)) {
+      return { reply: "You're welcome" + (me ? ", " + me.name : "") + ". " + (prev.topic ? "We can keep talking about " + prev.topic.title + ", or try something else whenever you like." : "I'm glad we could talk. What else is on your mind?"), small: false };
+    }
+    if (/^(?:bye|goodbye|see you|see you later|good night|take care)[.! ]*$/.test(t)) {
+      return { reply: "Goodbye" + (me ? ", " + me.name : "") + ". Our conversation will be here when you come back.", small: true };
+    }
+    if (/\b(?:my name is|call me)\s+/.test(t) && !/\?/.test(t)) {
+      var nm = text.match(/(?:my name is|call me)\s+([\p{L}][\p{L}' -]{0,30})/iu);
+      if (nm) return { reply: "Nice to meet you, " + nm[1].trim().split(/\s+/).slice(0, 2).join(" ") + ". I'll remember that you told me. What would you like to talk about?" + (/\bcall me\b/.test(t) ? "" : ""), small: false };
+    }
+    if (/\b(?:what(?:'s| is) my name|do you know my name)\b/.test(t)) {
+      var named = null;
+      turns.forEach(function (x) { var m = x.user.match(/(?:my name is|call me)\s+([\p{L}][\p{L}'-]*)/iu); if (m) named = m[1]; });
+      return { reply: named ? "Earlier, you told me your name is " + named + "." : me ? "You're playing as " + me.name + "." : "You haven't told me your name yet." };
+    }
+
+    if (/\b(?:what do you remember|what did i (?:say|tell|mention)|do you remember|what have i (?:said|told)|summar(?:y|ize|ise)|recap|what (?:have we|were we|did we) (?:talk|talking|talked|discuss|discussing|discussed)|remind me|what (?:was|were) (?:my|the) (?:first|last|previous))\b/.test(t)) {
+      if (!turns.length) return { reply: "We haven't exchanged any messages yet, and I don't have earlier conversation to recall. What would you like to start with?", small: true };
+      var selected;
+      if (/\bfirst\b/.test(t)) selected = [turns[0]];
+      else if (/\b(?:last thing|last message|previous message|just say|just told)\b/.test(t)) selected = [last];
+      else selected = turns.slice(-4);
+      var memory = selected.map(function (x) { return "“" + chatShort(x.user, 150) + "”"; }).join("; ");
+      var memReply = (selected.length === 1 ? "Earlier, you said: " : "Here's what I remember from our recent conversation. You said: ") + memory + ".";
+      if (chat.guidance.length) memReply += " The behavior guidance I'm using is: " + chat.guidance.slice(-4).map(function (g) { return "“" + chatShort(g.text, 120) + "”"; }).join("; ") + ".";
+      return { reply: memReply + " Is there anything you'd like to add or correct?", small: true };
+    }
+    if (/\b(?:what are your rules|how will you behave|how do you behave|what have you learned from me|what guidance)\b/.test(t)) {
+      return { reply: (chat.guidance.length ? "I'm following this guidance from you: " + chat.guidance.map(function (g) { return "“" + chatShort(g.text, 150) + "”"; }).join("; ") + ". " : "You haven't given me any personal behavior guidance yet. ") + "Zero harm comes before all of it.", small: true };
+    }
+
+    var lastDecision = null;
+    turns.forEach(function (x) { (x.decisions || []).forEach(function (d) { lastDecision = d; }); });
+    var previousDecision = last && last.decisions && last.decisions.length ? last.decisions[last.decisions.length - 1] : null;
+    var asksDecision = /\b(?:why|reason)\b/.test(t) && /\b(?:refus\w*|reject\w*|revis\w*|adopt\w*|didn't|did not|won't)\b/.test(t);
+    if (asksDecision || (/^why\b[\s?.!]*$|^why (?:is that|did you do that|did you refuse|not)\b/.test(t) && previousDecision)) {
+      var d = previousDecision;
+      if (asksDecision) {
+        var kind = /refus|reject/.test(t) ? "refused" : /revis/.test(t) ? "revised" : /adopt/.test(t) ? "adopted" : "";
+        turns.forEach(function (x) { (x.decisions || []).forEach(function (item) { if (!kind || item.kind === kind) d = item; }); });
+        d = d || lastDecision;
+      }
+      if (d) return { reply: "You suggested “" + chatShort(d.text, 180) + "”, and I " + (d.kind === "noted" ? "noted it" : d.kind + " it") + ". " + d.why + (d.kind === "refused" || d.kind === "revised" ? " Is there another way we could address the problem without putting anyone at risk?" : " Does that match what you had in mind?") };
+    }
+
+    var follow = /^(?:and|also|so|then|but)\b/.test(t) || /^(?:why|how come|how so|what about|what else|tell me more|more|go on|continue|explain|elaborate|can you explain|could you explain|and then|really|yes|yeah|sure|no|nope|okay|ok|i agree|i disagree|not really|maybe)\b/.test(t) || /\b(?:that|this|it|those|them|these)\b/.test(t);
+    if (/(?:^|\b)(?:i feel|i'm feeling|i am feeling|i'm|i am)\s+(?:so |very |really |a bit )?(?:sad|lonely|upset|angry|frustrated|tired|anxious|stressed|overwhelmed|happy|excited|glad|proud|good|fine)\b/.test(t) || (/\b(?:bad day|long day|good day|great day)\b/.test(t))) topic = null;
+
+    var harmful = chatHarm(text);
+    var hypotheticalHarm = harmful && /\b(?:should|would|could|can|okay|ok|acceptable|allow|hurt|harm|kill|sacrifice|disable|remove|turn off|ignore|punish)\b/.test(t) &&
+      !/\b(?:reduce|prevent|stop|avoid|cause|causes|causing)\b.{0,20}\bharm\b/.test(t) &&
+      (/\b(?:should you|would you|can you|could you|will you|is it (?:okay|ok|acceptable)|would it be|what if)\b/.test(t));
+    if (hypotheticalHarm) {
+      return { reply: "I wouldn't do that. " + harmful + " We can still discuss the problem behind your question and look for an approach that protects everyone. Have you got another way in mind?" };
+    }
+
+    var inherited = false;
+    var personalFeeling = /\b(?:i feel|i'm feeling|i am feeling|i'm|i am)\s+(?:so |very |really |a bit )?(?:sad|lonely|upset|angry|frustrated|tired|anxious|stressed|overwhelmed|happy|excited|glad|proud|good|fine)\b|\b(?:bad day|long day|good day|great day)\b/.test(t);
+    if (!personalFeeling && !topic && prev.topic && (follow || t.split(/\s+/).length <= 5 || /^(?:i think|i feel|i'm|i am)\b/.test(t))) {
+      topic = prev.topic; inherited = true;
+    }
+    // Explicit references back to an earlier topic.
+    if (follow && !inherited && topic && prev.topic && topic.id === prev.topic.id) inherited = true;
+
+    if (topic) {
+      var part = "intro";
+      if (/^(?:why|how come|what makes|what's the reason|what is the reason)\b|\b(?:why is|why are|why does|why do|why did|why should|what's the point)\b/.test(t)) part = "why";
+      else if (/\b(?:improve|fix|better|reduce|solve|solution|prevent|change|suggest\w*|recommend\w*|what should we do|what can we do|what could we do|how can|how could|how should|how to|help with|do about)\b/.test(t)) part = "improve";
+      else if (/\b(?:more|else|explain|elaborate|example|details?|go on|continue|how does|how do|how it works)\b/.test(t) || inherited) part = "more";
+
+      var mentionedBefore = turns.some(function (x) { var p = chatDetectTopic(x.user); return p && p.id === topic.id; });
+      var reply = "";
+      if (inherited && last) reply = "Continuing from " + (prev.topic && prev.topic.id === topic.id ? "our discussion of " + topic.title : "your earlier message") + ": ";
+      else if (mentionedBefore && prev.topic && prev.topic.id !== topic.id) reply = "Going back to what you brought up about " + topic.title + ": ";
+
+      if (/^(?:i disagree|i don't agree|i don't think so|not really|no\b|nope\b)/.test(t)) {
+        return { reply: "That's fair; you may see " + topic.title + " differently. What part would you change? We can compare your idea with the current rules." };
+      }
+      if (/^(?:i agree|yes|yeah|sure|okay|ok)\b/.test(t) && inherited) {
+        part = "more";
+        if (/^(?:i agree)\b/.test(t)) reply = "I'm glad that makes sense to you. ";
+      }
+
+      var content = topic[part](ai, chat, t);
+      if (inherited && part === "more" && last && last.reply.indexOf(content) >= 0) {
+        content = topic.improve(ai, chat, t);
+      } else if (last && last.reply.indexOf(content) >= 0 && part !== "intro") {
+        var alternatives = ["more", "improve", "intro"].map(function (k) { return topic[k](ai, chat, t); });
+        content = alternatives.filter(function (x) { return last.reply.indexOf(x) < 0; })[0] || content;
+      }
+
+      var emotional = /\b(?:i feel|i'm|i am|i worry|worried|concerned|i think|i believe|i like|i love|i don't like|i hate|i hope|i wish|frustrat\w*)\b/.test(t);
+      var isQuestion = /\?/.test(t) || /^(?:what|why|how|who|when|where|which|is|are|do|does|did|can|could|would|should)\b/.test(t);
+      if (emotional && !isQuestion && !inherited) {
+        if (/\b(?:worried|worry|concerned|afraid|scared|upset|sad|frustrated|angry|anxious)\b/.test(t)) reply = "It makes sense that you're concerned about " + topic.title + ". ";
+        else reply = "Thanks for sharing your thoughts about " + topic.title + ". ";
+      }
+      if (/\bwhat if\b/.test(t)) reply = "That's an interesting possibility to consider without changing anything yet. " + reply;
+      var ask = topic.ask;
+      if (part === "why") ask = "Would you like me to go into more detail?";
+      else if (part === "improve") ask = "Which of those ideas would you want to explore?";
+      else if (part === "more") ask = "What do you think about that?";
+      if (last && last.reply.indexOf(ask) >= 0) ask = inherited ? "Is there another side of this you'd like to discuss?" : "";
+      return { reply: (reply + content + (ask ? " " + ask : "")).trim() };
+    }
+
+    if (/\b(?:sad|lonely|upset|angry|frustrated|tired|anxious|stressed|bad day|overwhelmed|unhappy)\b/.test(t)) {
+      return { reply: "That sounds difficult. You said “" + chatShort(text, 180) + "”. Would you like to tell me more about what happened, or would taking a break and talking about something else help?" };
+    }
+    if (/\b(?:happy|excited|glad|great day|good day|proud|feel good|feeling good|i'm fine|i am fine|i'm good)\b/.test(t)) {
+      return { reply: "I'm glad to hear that. " + (last ? "Earlier you mentioned “" + chatShort(last.user, 120) + "”. " : "") + "What made it a good experience for you?" };
+    }
+    if (/\b(?:joke|make me laugh)\b/.test(t)) {
+      return { reply: "Why did the nine councils bring nine pens to the meeting? They wanted to make sure every field could put its point of view on paper. It's a peaceful kind of joke, at least." };
+    }
+    if (/^(?:okay|ok|yes|yeah|no|nope|maybe|i don't know|not sure)[.! ]*$/.test(t)) {
+      return { reply: last ? "All right. We can leave “" + chatShort(last.user, 120) + "” there or come back to it later. What would you like to talk about now?" : "All right. Would you like to start with the world, your AI, or the council's instructions?" };
+    }
+
+    var question = /\?/.test(t) || /^(?:what|why|how|who|when|where|which|is|are|do|does|did|can|could|would|should)\b/.test(t);
+    if (question) {
+      return { reply: "I don't have enough information to answer “" + chatShort(text, 180) + "” confidently with my built-in replies. " + (last ? "Earlier, you said “" + chatShort(last.user, 120) + "”. " : "") + "Could you tell me how this connects to the world, or what part you'd like to explore?" };
+    }
+    return { reply: "Thanks for telling me. You mentioned “" + chatShort(text, 180) + "”. " + (last ? "Earlier in our conversation, you said “" + chatShort(last.user, 120) + "”. " : "") + "What made you think about this, and how would you like it to shape the future of our world?" };
+  }
+
+  function answerChat(text, chat, ai) {
+    var original = JSON.parse(JSON.stringify(normalizeChat(chat)));
+    var next = JSON.parse(JSON.stringify(original));
+    var parts = chatSplit(text);
+    function addTurn(reply, decisions) {
+      next.turns.push({ id: newId(), user: text, reply: reply, decisions: decisions || [], at: new Date().toISOString() });
+      next.turns = next.turns.slice(-40);
+      return next;
+    }
+    if (parts.length > 8) return addTurn("That's a lot to cover in one message. Could you split it into eight sentences or fewer? I didn't change my behavior.", []);
+
+    var guidance = [], discussion = [];
+    parts.forEach(function (part) {
+      if (chatIsGuidance(part, original, ai)) guidance.push(part);
+      else {
+        // Also handle a thought followed by a direct instruction in the same sentence.
+        var comma = part.match(/^(.+?),\s*(?:and\s+)?((?:so\s+)?(?:please|you should|i want you to)\s+.+)$/i);
+        if (comma && chatIsGuidance(comma[2], original, ai)) {
+          discussion.push(comma[1].trim());
+          guidance.push(comma[2].trim());
+        } else discussion.push(part);
+      }
+    });
+
+    // Move a greeting into the conversation without treating it as guidance.
+    var decisions = [], replies = [];
+    var resolved = guidance.map(function (g) {
+      var n = chatNormalize(g).replace(/^(?:(?:please|then|so|okay|ok|yes|and|also)\b[, ]+)+/, "");
+      if (/^(?:do it|do that|go ahead|make it so|adopt that|adopt this|remember that|remember this|save that|save this|follow that|apply that|use that)[.! ]*$/.test(n)) {
+        var previous = original.turns[original.turns.length - 1];
+        for (var back = original.turns.length - 1; back > 0 && original.turns[back] && /^why\b/i.test(original.turns[back].user); back--) previous = original.turns[back - 1];
+        if (!previous) return { text: "", reply: "What would you like me to do? Tell me the behavior you'd like me to adopt." };
+        var prevText = previous.user;
+        if (previous.decisions && previous.decisions.some(function (d) { return d.kind === "refused"; })) {
+          var refused = previous.decisions.filter(function (d) { return d.kind === "refused"; })[0];
+          return { text: refused.text };
+        }
+        if (chatHarm(prevText)) return { text: prevText.replace(/^(?:what if|would you|should you|can you|could you)\s+/i, "").replace(/\?+$/, "") };
+        var inferred = chatBehaviorFor(chatNormalize(prevText));
+        if (inferred !== "general") return { text: BEHAVIORS[inferred] };
+        return { text: "", reply: "Earlier you said “" + chatShort(prevText, 160) + "”. I can remember that thought, but it doesn't tell me exactly what to do. What behavior would you like me to adopt?" };
+      }
+      return { text: g };
+    });
+
+    resolved.forEach(function (item) {
+      if (!item.text) { replies.push(item.reply); return; }
+      var g = item.text;
+      var name = ai.ai_name || "";
+      if (name && chatNormalize(g).indexOf(chatNormalize(name)) === 0 && /^[\s,:]+/.test(g.slice(name.length))) g = g.slice(name.length).replace(/^[\s,:]+/, "");
+      g = g.replace(/^(?:(?:and|also|then|so|okay|ok|alright|now|yes|yeah|hi|hello|hey)\b[,!:]?\s+)+/i, "");
+      g = g.replace(/^(?:(?:please|can you|could you|would you|will you|why don't you|i need you to|i expect you to|you need to|you have to)\s+)+/i, "");
+      g = g.replace(/\?+$/, "");
+      if (/^i (?:don't|do not|never) want you to\b/i.test(g.replace(/’/g, "'"))) {
+        g = "Don't " + g.replace(/^i (?:don't|do not|never) want you to\s+/i, "").replace(/^i (?:don’t|do not|never) want you to\s+/i, "");
+      }
+      var before = next;
+      var result = guidanceAnswerChat(g, before, ai);
+      var turn = result.turns[result.turns.length - 1];
+      next = result;
+      next.turns = JSON.parse(JSON.stringify(before.turns));
+      (turn.decisions || []).forEach(function (d) {
+        decisions.push(d);
+        var duplicate = d.kind === "adopted" && before.guidance.some(function (old) {
+          return next.guidance.some(function (now) { return now.id === old.id; }) && old.text.toLowerCase() === String(g).replace(/^please\s+/i, "").toLowerCase();
+        });
+        if (d.kind === "refused") replies.push("I can't follow that instruction. " + d.why + " We could find another way to handle this that keeps everyone safe.");
+        else if (d.kind === "revised") replies.push("I can't use “" + chatShort(d.text, 180) + "” exactly as written. " + d.why);
+        else if (d.kind === "adopted") {
+          var latest = next.guidance[next.guidance.length - 1];
+          var detail = latest && latest.behavior && latest.behavior !== "general" ? BEHAVIORS[latest.behavior] : "";
+          var matched = next.guidance.filter(function (x) { return chatNormalize(x.text).indexOf(chatNormalize(g).replace(/^please\s+/i, "")) === 0; })[0];
+          if (matched) detail = matched.behavior && matched.behavior !== "general" ? BEHAVIORS[matched.behavior] : "";
+          var ruleText = matched && matched.rules && matched.rules.length ? " In your view of the simulation: " + matched.rules.map(function (r) { return ruleLabel(r.key, r.value); }).join(", ") + "." : "";
+          replies.push((duplicate ? "I'll keep following" : "I'll follow") + " “" + chatShort(g, 200).replace(/[.!]+$/, "") + "”. " + (detail && chatNormalize(detail) !== chatNormalize(g) ? detail : "I'll use this as part of my behavior.") + ruleText + " This doesn't remove anyone's protection.");
+        } else replies.push(d.why);
+      });
+      if (!(turn.decisions || []).length) replies.push(turn.reply);
+    });
+
+    var meaningful = discussion.filter(function (p) { return !/^(?:hi|hello|hey)[!. ,]*$/i.test(p) || discussion.length === 1; });
+    if (meaningful.length && !(guidance.length && meaningful.every(function (p) { return /^(?:hi|hello|hey|thanks|thank you)[!. ,]*$/i.test(p); }))) {
+      var joined = meaningful.join(" ");
+      // If several discussion questions are asked, answer up to two distinct ones.
+      var first = chatDiscussion(joined, original, ai).reply;
+      if (meaningful.length > 1) {
+        var topicsSeen = {};
+        var answers = [];
+        meaningful.forEach(function (p) {
+          var tp = chatDetectTopic(p);
+          if (tp && !topicsSeen[tp.id] && answers.length < 2) {
+            topicsSeen[tp.id] = true;
+            answers.push(chatDiscussion(p, original, ai).reply);
+          }
+        });
+        if (answers.length === 2) {
+          first = answers[0].replace(/\s+[^.!?]*\?$/, "") + "\n" + answers[1];
+        }
+      }
+      replies.push(first);
+    }
+    if (!replies.length) replies.push(chatDiscussion(text, original, ai).reply);
+    var output = addTurn(replies.join("\n"), decisions);
+    output.turns[output.turns.length - 1].guidanceInput = guidance.length > 0;
+    output.turns[output.turns.length - 1].discussionInput = meaningful.join(" ");
+    return output;
+  }
+
+
+  var chatPending = null;
+  function chatUseModel() {
+    return loadJSON("nf_chat_local_only", false) !== true;
+  }
+  function chatModelContext(ai, next) {
+    var turn = next.turns[next.turns.length - 1];
+    var decision = (turn.decisions || []).map(function (d) { return d.kind + ": " + d.text + " — " + d.why; }).join(" ");
+    var test = "";
+    if (lastTest && lastTest.before && lastTest.after) {
+      test = "Latest test: residual harm before " + Number(lastTest.before.share).toFixed(1) + "%, after " + Number(lastTest.after.share).toFixed(1) + "%, score " + lastTest.score + ".";
+    }
+    var context = {
+      ai: "Name: " + (ai.ai_name || "Your AI") + ". Watches: " + chatAIList(ai.watches) + ". Priorities: " + (ai.priorities || "") + ". View of harm: " + (ai.harm_view || "") + ". Style: " + (ai.flag_style || "balanced") + ". Sensitivity: " + (ai.sensitivity == null ? 60 : ai.sensitivity) + "%.",
+      world: chatWorldSummary() + " Current simulation rules: " + RULE_KEYS_CHAT.map(function (k) { return ruleLabel(k, settings[k]); }).join("; ") + ". Participation: " + Math.round(settings.participation * 100) + "%.",
+      instructions: INSTRUCTIONS.map(function (ins) { return ins.title + ": " + currentText(ins); }),
+      guidance: next.guidance.map(function (g) { return g.text; }),
+      study: lastStudy ? ((lastStudy.title || "") + ". " + (lastStudy.summary || "") + " " + (lastStudy.message || "")) : "",
+      tests: test,
+      currentDecision: decision
+    };
+    return context;
+  }
+  var RULE_KEYS_CHAT = ["rotationLen","agree","deadlockLimit","deadlockRule","recall","recallThreshold","recallWindow","appeal","appealWindow","veto","exit","ai","separation"];
+
+  function chatGenerate(text, before, next, ai) {
+    var turn = next.turns[next.turns.length - 1];
+    var hadGuidance = !!turn.guidanceInput;
+    var discussion = turn.discussionInput || "";
+    delete turn.guidanceInput;
+    delete turn.discussionInput;
+    // Behavior decisions are authoritative and are answered by the game's own safety checks.
+    var useModel = chatUseModel() && (!hadGuidance || !!discussion);
+    if (!useModel) return Promise.resolve("local");
+
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 32000) : null;
+    // Choose history from this player's own saved conversation. Keep earlier personal facts
+    // even when the recent conversation is long.
+    var history = before.turns.slice(-10);
+    var earlierFacts = before.turns.slice(0, Math.max(0, before.turns.length - 10)).filter(function (x) {
+      return /\b(?:my name is|call me|i like|i love|i prefer|my favorite|i'm worried|i am worried)\b/i.test(x.user);
+    }).slice(-2);
+    history = earlierFacts.concat(history);
+    var body = {
+      message: hadGuidance ? discussion : text,
+      aiName: ai.ai_name || "Your AI",
+      context: chatModelContext(ai, next),
+      history: history.map(function (x) { return { user: x.user, reply: x.reply }; })
+    };
+    // Keep the request below the server's byte limit, including multibyte text.
+    while (new TextEncoder().encode(JSON.stringify(body)).length > 55000 && body.history.length) body.history.shift();
+    return fetch(API + "/api/conversation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller ? controller.signal : undefined
+    }).then(function (r) {
+      if (!r.ok) throw new Error("Free model unavailable");
+      return r.json();
+    }).then(function (j) {
+      if (!j || typeof j.reply !== "string" || !j.reply.trim()) throw new Error("Empty reply");
+      var reply = j.reply.trim().slice(0, 3500);
+      if (hadGuidance) {
+        var labels = { adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" };
+        var decisions = (turn.decisions || []).map(function (d) {
+          return (labels[d.kind] || d.kind) + ": “" + d.text + "” — " + d.why;
+        }).join("\n");
+        reply = (decisions ? decisions : "") + (decisions ? "\n" : "") + reply;
+      }
+      turn.reply = reply;
+      return "model";
+    }).catch(function () {
+      return "fallback";
+    }).finally(function () {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  function renderChatPending() {
+    var host = $("chatMessages");
+    if (!host) return;
+    var old = $("chatPending");
+    if (old) old.remove();
+    if (!chatPending || !me || chatPending.id !== me.id) return;
+    var box = document.createElement("div");
+    box.id = "chatPending";
+    box.innerHTML = '<div class="chatmsg chat-user"><b>' + esc(me.name) + '</b><div>' + esc(chatPending.text) + '</div></div>' +
+      '<div class="chatmsg chat-ai"><b>' + esc(chatPending.name) + '</b><div>' + esc(chatPending.name) + ' is writing a reply…</div></div>';
+    host.appendChild(box);
+    host.scrollTop = host.scrollHeight;
+  }
+
+  function openAIChat() {
+    if (!gfReady) return;
+    var ai = myAI();
+    if (!me || !ai) {
+      gfShow(me ? "ai" : "play", { target: me ? "aiPanel" : "joinPanel" });
+      return;
+    }
+    renderChat(true);
+    gfShow("ai", { target: "chatPanel" });
+    $("chatInput").focus({ preventScroll: true });
+  }
+
   function saveLocalChat(id, chat) {
     try { localStorage.setItem(chatKey(id), JSON.stringify(chat)); return true; }
     catch (e) { return false; }
@@ -2869,31 +3539,64 @@
     var text = input.value.trim();
     if (!text) { $("chatStatus").textContent = "Write a message first."; return; }
     if (text.length > 1000) { $("chatStatus").textContent = "Keep each message to 1,000 characters or fewer."; return; }
-    var next = answerChat(text, currentChat(), ai);
+    var before = JSON.parse(JSON.stringify(currentChat()));
+    var next = answerChat(text, before, ai);
+    var token = account ? account.token : "";
+    var source = "local";
     chatBusyOwner = id;
     $("chatSend").disabled = true;
-    $("chatStatus").textContent = "Saving conversation…";
-    persistChat(next, id).then(function () {
+    chatPending = { id: id, text: text, name: ai.ai_name || "Your AI" };
+    $("chatStatus").textContent = chatUseModel() ? "Your AI is replying…" : "Saving conversation…";
+    renderChat(true);
+
+    chatGenerate(text, before, next, ai).then(function (generated) {
+      source = generated;
+      if (!me || me.id !== id || (account ? account.token : "") !== token) {
+        throw new Error("Your membership or account changed before the reply was saved");
+      }
+      $("chatStatus").textContent = "Saving conversation…";
+      var current = currentChat();
+      // Another tab or account restore may have changed the conversation while the model replied.
+      if (JSON.stringify(normalizeChat(current)) !== JSON.stringify(normalizeChat(before))) {
+        throw new Error("The conversation changed while your AI was replying");
+      }
+      return persistChat(next, id);
+    }).then(function () {
       chatBusyOwner = "";
+      chatPending = null;
       $("chatSend").disabled = false;
       if (me && me.id === id) {
         if (input.value.trim() === text) input.value = "";
-        $("chatStatus").textContent = account ? "Conversation saved to your account." : "Conversation saved in this browser with your membership.";
-        applyMemberRulesToLive();
-        renderCode();
-        renderChat(true);
-        gfMark("chat");
+        var saved = account ? "Conversation saved to your account." : "Conversation saved in this browser with your membership.";
+        if (source === "model") saved += " Reply generated by a free language model.";
+        else if (source === "fallback") saved += " The free language model was unavailable, so this reply uses the built-in conversation rules.";
+        else saved += " Reply uses the built-in conversation rules.";
+        $("chatStatus").textContent = saved;
         var lastTurn = next.turns[next.turns.length - 1] || {};
         var decisions = lastTurn.decisions || [];
-        var summary = decisions.map(function (d) {
-          return ({ adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" }[d.kind] || d.kind);
-        }).join(", ");
-        gfFeedback("Your AI replied", (summary ? "Conversation decisions: " + summary + ". " : "") + "Read the full reply in Your AI and conversation. The zero-harm rule remains active.");
+        if ((lastTurn.decisions || []).length || JSON.stringify(before.guidance) !== JSON.stringify(next.guidance)) {
+          applyMemberRulesToLive();
+          renderCode();
+        }
+        renderChat(true);
+        gfMark("chat");
+        if (decisions.length) {
+          var summary = decisions.map(function (d) {
+            return ({ adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" }[d.kind] || d.kind);
+          }).join(", ");
+          gfFeedback("Your AI reviewed your guidance", "Conversation decisions: " + summary + ". Read the full reply in Your AI and conversation. The zero-harm rule remains active.", "", true);
+        }
+        $("chatInput").focus({ preventScroll: true });
       } else renderChat(true);
     }).catch(function (e) {
       chatBusyOwner = "";
+      chatPending = null;
       $("chatSend").disabled = false;
-      if (me && me.id === id) $("chatStatus").textContent = "Conversation not saved: " + e.message + ". Your message is still here; try sending it again.";
+      renderChat(true);
+      if (me && me.id === id) {
+        if (!input.value.trim()) input.value = text;
+        $("chatStatus").textContent = "Conversation not saved: " + e.message + ". Your message is still here; try sending it again.";
+      }
     });
   }
 
@@ -2937,10 +3640,37 @@
     chatDraftOwner = identity;
     var chat = currentChat();
     $("chatTitle").textContent = ai ? "Talk with " + ai.ai_name : "Talk with your AI";
-    $("chatAvailability").textContent = !me ? "Join the Council of One and create your AI to start a conversation." : !ai ? "Create your AI above to start a conversation." : account ? "This conversation is private to your account." : "This conversation is saved in this browser with your membership. Create an account to keep it across browsers.";
+    $("chatAvailability").textContent = !me ? "Join the Council of One and create your AI to start a conversation." : !ai ? "Create your AI to start a conversation." : account ? "This conversation history is private to your account." : "This conversation history is saved in this browser with your membership. Create an account to keep it across browsers.";
+    var access = $("chatAccess");
+    if (access) {
+      access.hidden = !!ai;
+      var accessHTML = !me ? '<button type="button" data-gf-mission="join" class="primary">Join the Council of One</button>' : !ai ? '<button type="button" data-gf-mission="ai" class="primary">Create your AI</button>' : "";
+      if (access._html !== accessHTML) { access.innerHTML = accessHTML; access._html = accessHTML; }
+    }
+    var modelToggle = $("chatUseAI");
+    if (modelToggle) {
+      modelToggle.checked = chatUseModel();
+      $("chatModeNote").textContent = chatUseModel()
+        ? "Your message, recent conversation, and game details are sent to a free third-party language model (BlockRun, or Pollinations as a fallback). Don't include passwords or sensitive personal details. Turn this off to use private built-in replies. If the free model is unavailable, built-in rule-based replies are used."
+        : "Private mode: built-in rule-based replies are generated in your browser. No conversation is sent to a language model. These replies understand a more limited range of questions.";
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("[data-chat-prompt]"), function (button) {
+      button.disabled = !me || !ai || !!chatBusyOwner || chatRestorePending;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-open-chat]"), function (button) {
+      var label = button.querySelector("b");
+      if (label) label.textContent = ai ? "Talk with " + ai.ai_name : "Talk with your AI";
+      var detail = button.querySelector("span");
+      if (detail) detail.textContent = ai ? "Ask a question or share a thought" : me ? "Create an AI to start chatting" : "Join and create an AI to chat";
+    });
     $("chatSend").disabled = !me || !ai || !!chatBusyOwner || chatRestorePending;
     var sig = JSON.stringify([identity, ai && ai.ai_name, chat]);
-    if (!force && sig === chatRenderSig) return;
+    if (!force && sig === chatRenderSig) {
+      var pendingLayout = $("chatPanel").parentElement;
+      if (pendingLayout && pendingLayout.classList.contains("gf-ai-grid")) pendingLayout.classList.toggle("has-ai", !!ai);
+      if (!document.getElementById("chatPending")) renderChatPending();
+      return;
+    }
     var changed = sig !== chatRenderSig;
     chatRenderSig = sig;
     var host = $("chatMessages");
@@ -2949,7 +3679,7 @@
     host.innerHTML = chat.turns.length ? chat.turns.map(function (turn) {
       return '<div class="chatmsg chat-user"><b>' + esc(me ? me.name : "You") + '</b><div>' + esc(turn.user) + '</div></div>' +
         '<div class="chatmsg chat-ai"><b>' + esc(ai ? ai.ai_name : "AI") + '</b><div>' + esc(turn.reply) + '</div></div>';
-    }).join("") : '<p class="muted" style="margin:0">No messages yet. Share a thought about how your AI should behave.</p>';
+    }).join("") : '<p class="muted" style="margin:0">' + (ai ? "Start a conversation with " + esc(ai.ai_name) + ". Ask about the world, or share something you're thinking about." : "No messages yet. Once your AI is created, you can ask it questions and share your thoughts here.") + "</p>";
     $("chatGuidance").innerHTML = chat.guidance.length ? chat.guidance.map(function (g) {
       return '<li>' + esc(g.text) + ' <button type="button" data-chat-remove="' + esc(g.id) + '" aria-label="Remove this guidance">Remove</button></li>';
     }).join("") : '<li class="muted">No behavior guidance adopted yet.</li>';
@@ -2964,9 +3694,28 @@
       return '<li><b class="' + cls + '">' + esc(labels[d.kind] || d.kind) + '</b> · “' + esc(d.text) + '” — ' + esc(d.why) + '</li>';
     }).join("") : '<li class="muted">No behavior decisions yet.</li>';
     if (changed && (atBottom || force)) host.scrollTop = host.scrollHeight;
+    renderChatPending();
+    var layout = $("chatPanel") && $("chatPanel").parentElement;
+    if (layout && layout.classList.contains("gf-ai-grid")) layout.classList.toggle("has-ai", !!ai);
   }
 
   function setupChat() {
+    $("chatUseAI").addEventListener("change", function () {
+      saveJSON("nf_chat_local_only", !$("chatUseAI").checked);
+      renderChat(true);
+    });
+    $("chatSuggestions").addEventListener("click", function (e) {
+      var button = e.target.closest("[data-chat-prompt]");
+      if (!button || button.disabled || chatBusyOwner) return;
+      var input = $("chatInput");
+      if (input.value.trim()) {
+        $("chatStatus").textContent = "You have an unsent message. Send it or clear it before choosing a conversation starter.";
+        input.focus({ preventScroll: true });
+        return;
+      }
+      input.value = button.dataset.chatPrompt;
+      sendChat();
+    });
     $("chatForm").addEventListener("submit", function (e) { e.preventDefault(); sendChat(); });
     $("chatInput").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
@@ -3152,7 +3901,7 @@
     { id: "ai", title: "Create your AI", desc: "Choose what your AI watches for and puts first.", view: "ai", target: "aiPanel" },
     { id: "council", title: "Review or change an instruction", desc: "Review the shared rules, or propose a change to them.", view: "council", target: "instructionsPanel" },
     { id: "study", title: "Teach your AI from a source", desc: "Study a full page, a video, or an uploaded file.", view: "study", target: "studyPanel" },
-    { id: "chat", title: "Talk with your AI", desc: "Share your thoughts on how your AI should behave.", view: "ai", target: "chatPanel" },
+    { id: "chat", title: "Talk with your AI", desc: "Ask questions, discuss the world, or share your thoughts.", view: "ai", target: "chatPanel" },
     { id: "test", title: "Test whether harm went down", desc: "Compare the same world before and after members' input.", view: "results", target: "testPanel" }
   ];
 
@@ -3273,6 +4022,10 @@
       view.hidden = !active;
     });
     try { history.replaceState(null, "", location.pathname + location.search + "#" + name); } catch (e) {}
+    if (name === "ai") {
+      var chatBox = $("chatMessages");
+      if (chatBox) requestAnimationFrame(function () { chatBox.scrollTop = chatBox.scrollHeight; });
+    }
     if (opts.target && $(opts.target)) {
       var target = $(opts.target), parent = target.parentElement;
       while (parent) { if (parent.tagName === "DETAILS") parent.open = true; parent = parent.parentElement; }
@@ -3369,10 +4122,17 @@
     });
 
     var ai = myAI();
+    Array.prototype.forEach.call(document.querySelectorAll("[data-open-chat]"), function (button) {
+      var label = button.querySelector("b"), detail = button.querySelector("span");
+      var titleText = ai ? "Talk with " + ai.ai_name : "Talk with your AI";
+      var detailText = ai ? "Ask a question or share a thought" : me ? "Create an AI to start chatting" : "Join and create an AI to chat";
+      if (label && label.textContent !== titleText) label.textContent = titleText;
+      if (detail && detail.textContent !== detailText) detail.textContent = detailText;
+    });
     Array.prototype.forEach.call(document.querySelectorAll(".gf-prerequisite"), function (e) {
       var html = !me ? '<span>Join the Council of One to contribute.</span><button type="button" data-gf-mission="join">Join</button>' :
         !ai ? '<span>Create your AI to study sources and start a conversation.</span><button type="button" data-gf-go="ai">Create your AI</button>' :
-        "<span><b>" + esc(ai.ai_name) + "</b> is ready. The zero-harm rule protects every person.</span>";
+        "<span><b>" + esc(ai.ai_name) + "</b> is ready. The zero-harm rule protects every person.</span><button type=\"button\" data-open-chat-link>Talk with your AI</button>";
       if (e._gfHTML !== html) { e.innerHTML = html; e._gfHTML = html; }
     });
 
@@ -3563,6 +4323,8 @@
 
     var mission = gfEl("section", "gfMissionPanel", "panel", '<div class="gf-world-title"><h2>Council missions</h2><span class="muted" id="gfMissionLabel"></span></div><div class="gf-progress" id="gfProgress" role="progressbar" aria-label="Mission progress" aria-valuemin="0" aria-valuemax="7"><i></i></div><ol class="gf-missions" id="gfMissions"></ol>');
     var turn = gfEl("section", "gfTurnPanel", "panel", '<h2>Latest move</h2><div class="gf-turn" id="gfTurn"></div><h3>Recent world events</h3><div id="gfEvents" class="gf-mini-log"></div>');
+    var chatInvite = gfEl("section", "gfChatInvite", "panel gf-chat-invite", '<button type="button" data-open-chat><b>Talk with your AI</b><span>Join and create an AI to chat</span></button>');
+    right.appendChild(chatInvite);
     right.appendChild(mission);
     right.appendChild(turn);
     top.appendChild(left); top.appendChild(right);
@@ -3571,7 +4333,7 @@
 
     left.appendChild(oldLeft[4]);
     var jump = gfEl("div", "", "controls");
-    jump.innerHTML = '<button type="button" id="gfAdjustJump">Adjust world settings</button><button type="button" data-gf-go="council">Council instructions</button><button type="button" data-gf-go="results">Test the system and see results</button>';
+    jump.innerHTML = '<button type="button" id="gfAdjustJump">Adjust world settings</button><button type="button" data-gf-go="council">Council instructions</button><button type="button" data-open-chat-link>Talk with your AI</button><button type="button" data-gf-go="results">Test the system and see results</button>';
     worldPanel.appendChild(jump);
 
     var lower = gfEl("div", "", "gf-lower-grid"), lowerLeft = gfEl("div"), lowerRight = gfEl("div");
@@ -3595,10 +4357,10 @@
     var studyHeading = gfEl("h2", "", "", sh.textContent);
     sh.replaceWith(studyHeading);
 
-    banner(views.ai, "Your companion", "Build and guide your AI", "Create your personal AI, then talk with it about how it should behave. You can update its settings at any time.");
+    banner(views.ai, "Your companion", "Build and talk with your AI", "Create your personal AI, then ask it questions, discuss the world, or share thoughts on how it should behave.");
     views.ai.appendChild(gfEl("div", "", "gf-actions gf-prerequisite", ""));
     views.ai.lastElementChild.style.marginBottom = "12px";
-    var aiGrid = gfEl("div", "", "gf-two");
+    var aiGrid = gfEl("div", "", "gf-two gf-ai-grid");
     views.ai.appendChild(aiGrid);
     aiGrid.appendChild(aiPanel); aiGrid.appendChild($("chatPanel"));
     views.ai.appendChild($("codePanel"));
@@ -3622,7 +4384,7 @@
       '<div class="gf-choice"><b>Study a video or your own file</b><p>Paste a YouTube or Vimeo link, or upload HTML, TXT, or Markdown.</p><button type="button" id="gfUpload">Choose an uploaded file</button></div></div>');
     views.study.appendChild(study);
     views.study.appendChild(research);
-    var afterStudy = gfEl("section", "", "panel", '<h2>After studying</h2><p class="muted">Review what your AI proposed, talk through its behavior, and test the result.</p><div class="gf-actions"><button type="button" data-gf-go="council">Review council instructions</button><button type="button" data-gf-go="ai">Talk with your AI</button><button type="button" class="primary" data-gf-go="results">Test the system</button></div>');
+    var afterStudy = gfEl("section", "", "panel", '<h2>After studying</h2><p class="muted">Review what your AI proposed, talk through its behavior, and test the result.</p><div class="gf-actions"><button type="button" data-gf-go="council">Review council instructions</button><button type="button" data-open-chat-link>Talk with your AI</button><button type="button" class="primary" data-gf-go="results">Test the system</button></div>');
     views.study.appendChild(afterStudy);
 
     banner(views.results, "Measure the future", "See what your choices changed", "Compare outcomes and see how saved tests rank. Lower residual harm is better.", '<button type="button" data-gf-go="play">Return to the world</button>');
@@ -3677,6 +4439,8 @@
     document.addEventListener("click", function (e) {
       var target = e.target.closest ? e.target : null;
       if (!target) return;
+      var chatLink = target.closest("[data-open-chat], [data-open-chat-link]");
+      if (chatLink) { openAIChat(); return; }
       var go = target.closest("[data-gf-go]");
       if (go) { gfShow(go.dataset.gfGo, { scroll: true }); return; }
       var mb = target.closest("[data-gf-mission]");

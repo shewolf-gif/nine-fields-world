@@ -2,6 +2,7 @@
 // in the separate "nine_fields" database. It never touches the SIZES database.
 const http = require("http");
 const { Pool } = require("pg");
+const { handleConversation } = require("./conversation");
 
 const PORT = process.env.PORT || 10000;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
@@ -712,6 +713,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && (path === "/" || path === "/healthz")) return send(res, 200, { ok: true, service: "nine-fields-contributions" });
     if (req.method === "GET" && path === "/api/state") return send(res, 200, await state());
     if (req.method !== "POST") return send(res, 404, { error: "not found" });
+    if (path === "/api/conversation") {
+      const body = await readBody(req, 60000);
+      return await handleConversation(req, res, body, send);
+    }
     if (limited(req)) return send(res, 429, { error: "Too many changes in a minute. Try again shortly." });
     const b = await readBody(req, path === "/api/account/chat" ? 1000000 : 20000);
 
