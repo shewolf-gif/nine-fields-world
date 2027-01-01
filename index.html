@@ -114,6 +114,16 @@
   pre.code { background: #0d131b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d6e2ee; white-space: pre; }
   #studySource { color: var(--accent); }
   #studySummary { white-space: pre-wrap; }
+  .chatmsg { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; background: var(--panel2); overflow-wrap: anywhere; }
+  .chatmsg div { white-space: pre-wrap; }
+  .chat-user { margin-left: 12%; background: #16324a; border-color: #2a5d86; }
+  .chat-ai { margin-right: 12%; }
+  #chatMessages { max-height: 420px; overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
+  #chatGuidance li, #chatLog li { margin: 5px 0; overflow-wrap: anywhere; }
+  #chatGuidance button { padding: 1px 7px; font-size: 12px; margin-left: 5px; }
+  #studyFullText { white-space: pre-wrap; max-height: 420px; overflow: auto; overflow-wrap: anywhere; font: 13px/1.5 system-ui, sans-serif; }
+  button:disabled { opacity: .55; cursor: default; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -161,16 +171,39 @@
         <input type="text" id="studyUrl" maxlength="2000" placeholder="https://example.com or a YouTube link" style="min-width:220px;flex:1">
         <button id="studyRead" class="primary">Ask my AI to read this page or video and apply what it learns</button>
       </div>
+      <div class="joinrow" style="margin-top:6px">
+        <label for="studyFile">Or upload a full saved page or text file</label>
+        <input type="file" id="studyFile" accept=".html,.htm,.txt,.md,text/html,text/plain,text/markdown">
+        <button id="studyFileRead">Ask my AI to read this file and apply what it learns</button>
+      </div>
+      <p class="muted" style="margin:4px 0 0">HTML, TXT, or Markdown, up to 15 MB. The file is read in your browser; only the resulting instruction changes are shared.</p>
       <p class="muted" id="studyMsg" style="margin:6px 0 0"></p>
       <div id="studyResult" hidden>
         <p style="margin:8px 0 4px"><b id="studyTitle"></b></p>
         <p class="muted" style="margin:0 0 4px">Source: <a id="studySource" href="#" target="_blank" rel="noopener noreferrer"></a></p>
         <p id="studySummary" style="margin:0 0 6px"></p>
+        <details id="studyFull" hidden><summary id="studyFullLabel"></summary><pre id="studyFullText"></pre></details>
         <ol class="council-list" id="studyActions"></ol>
       </div>
     </div>
   </div>
 
+
+  <div class="panel" id="chatPanel">
+    <h2 id="chatTitle">Talk with your AI</h2>
+    <p class="muted" style="margin:0 0 6px">Tell your AI how you think it should behave. It replies here using your words, your saved conversation, and the game's zero-harm rules. This is a free rule-based conversation, not a general-purpose language model. Safe guidance rewrites your AI's personal decision code and affects the simulation on your screen. Guidance that could harm even one person is refused or revised.</p>
+    <p class="muted" id="chatAvailability" style="margin:0"></p>
+    <div id="chatMessages" role="log" aria-live="polite" aria-label="Conversation with your AI"></div>
+    <form id="chatForm">
+      <label for="chatInput">Your message</label>
+      <textarea id="chatInput" maxlength="1000" placeholder="For example: Always listen to the harmed person first and explain your decisions."></textarea>
+      <div class="joinrow"><button type="submit" id="chatSend" class="primary">Send</button><span class="muted">Enter to send, Shift+Enter for a new line.</span><span class="muted" id="chatStatus" role="status"></span></div>
+    </form>
+    <div class="gamegrid">
+      <div><h3>Behavior guidance in use</h3><ul id="chatGuidance" class="council-list"></ul></div>
+      <div><h3>Conversation decisions and reasons</h3><ol id="chatLog" class="council-list"></ol></div>
+    </div>
+  </div>
 
   <div class="panel" id="codePanel">
     <h2>The AI writes its own decision code</h2>
@@ -530,11 +563,13 @@
     var share = minor / contrib.length;
     var base = settings.participation * (0.35 + 0.65 * settings.alignment);
     var bias = 1 - 1.6 * share;
-    return settings.sAI * base * bias * memberAIBoost();
+    var guidanceBoost = !chatBaseline && personalChatCache && personalChatCache.guidance.length ? 1 + Math.min(0.2, 0.04 * personalChatCache.guidance.length) : 1;
+    return settings.sAI * base * bias * memberAIBoost() * guidanceBoost;
   }
 
   // Local AIs created by Council of One members. Filled by the game layer below.
   var memberAIsActive = [];
+  var chatReady = false, chatBaseline = false, personalChatCache = null;
   function memberAIBoost() {
     if (!memberAIsActive.length) return 1;
     var q = 0;
@@ -1462,7 +1497,7 @@
     return lines.join("\n");
   }
 
-  function renderCode() {
+  function renderSharedCode() {
     var review = zeroHarmReview();
     if (!review.active) {
       $("codeStatus").textContent = "No local AI has been created yet. Create an AI above, and it will write its decision code from the members' changes.";
@@ -1483,9 +1518,41 @@
     }).join("");
   }
 
+  function renderCode() {
+    renderSharedCode();
+    if (!chatReady || !me) return;
+    refreshPersonalChatCache();
+    var c = currentChat();
+    if (!c.guidance.length && !c.turns.some(function (t) { return (t.decisions || []).length; })) return;
+    var ai = myAI();
+    if (ai && c.guidance.length) {
+      var lines = ["", "// Personal behavior of " + String(ai.ai_name).replace(/[\r\n]/g, " ") + " from your conversation.", "const personalBehavior = ["];
+      c.guidance.forEach(function (g) {
+        lines.push("  " + JSON.stringify({ action: g.behavior, guidance: g.text, rules: g.rules || [] }) + ",");
+      });
+      lines.push("];", "", "function personalDecision(situation) {", "  if (harmsEvenOnePerson(situation)) return 'refuse';", "  return personalBehavior.map(function (b) { return b.action; });", "}");
+      $("aiCode").textContent += "\n" + lines.join("\n");
+    }
+    var labels = { adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" };
+    var entries = [];
+    c.turns.forEach(function (t) { (t.decisions || []).forEach(function (x) {
+      var cls = x.kind === "refused" ? "delta-bad" : x.kind === "adopted" || x.kind === "revised" ? "delta-good" : "muted";
+      entries.push("<li><span class='" + cls + "'><b>" + esc(labels[x.kind] || x.kind) + "</b></span> · From your conversation: " + esc(x.text) + " — " + esc(x.why) + "</li>");
+    }); });
+    if (entries.length) $("aiChanges").insertAdjacentHTML("beforeend", entries.join(""));
+  }
+
+  function refreshPersonalChatCache() {
+    if (!chatReady || !me) { personalChatCache = null; return null; }
+    var c = currentChat();
+    personalChatCache = c.guidance.length ? { guidance: c.guidance, rules: chatRulesOf(c) } : null;
+    return personalChatCache;
+  }
+
   function applyMemberRulesToLive() {
     var rules = effectiveMemberRules();
-    settings = Object.assign({}, manualSettings, rules);
+    var personal = refreshPersonalChatCache();
+    settings = Object.assign({}, manualSettings, rules, personal ? personal.rules : {});
     memberAIsActive = sharedAIs();
     if (world) {
       assignRoles(world);
@@ -1496,7 +1563,25 @@
 
   function api(path, body) {
     var opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
-    return fetch(API + path, opt).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "request failed"); return j; }); });
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timed = false, timerId = null;
+    if (controller) {
+      opt.signal = controller.signal;
+      timerId = setTimeout(function () { timed = true; controller.abort(); }, path === "/api/study" ? 90000 : 65000);
+    }
+    return fetch(API + path, opt).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null;
+        try { j = t ? JSON.parse(t) : null; } catch (e) {}
+        if (!r.ok) throw new Error((j && j.error) || ("The shared server returned an error (" + r.status + ")"));
+        if (!j || typeof j !== "object") throw new Error("The shared server returned an unreadable response");
+        return j;
+      });
+    }).catch(function (e) {
+      if (timed) throw new Error("The shared server took too long to answer");
+      if (e && e.name === "TypeError") throw new Error("The shared server could not be reached");
+      throw e;
+    }).finally(function () { if (timerId) clearTimeout(timerId); });
   }
 
   function localState() {
@@ -1507,28 +1592,111 @@
   function useLocal() {
     sharedMode = false;
     shared = localState();
-    $("shareNote").textContent = "Shared storage is not reachable right now, so contributions are saved only in this browser. Other visitors will not see them.";
+    $("shareNote").textContent = "Shared storage is not reachable right now. The page will keep trying to reconnect. Changes cannot be saved to the shared game until it is back.";
+  }
+
+  var writeVersion = 0, refreshSeq = 0;
+  function validState(st) {
+    return !!st && Array.isArray(st.members) && Array.isArray(st.proposals) && Array.isArray(st.ais) && Array.isArray(st.tests);
+  }
+  function acceptWrite(st) {
+    if (!validState(st)) throw new Error("The shared server returned an unreadable response");
+    writeVersion++;
+    shared = st;
+    sharedMode = true;
+    $("shareNote").textContent = "Contributions are shared. Members, instruction proposals, and local AIs are stored in a free shared database, so other visitors see them too. Your membership is remembered in this browser.";
   }
 
   function refreshShared() {
+    var version = writeVersion;
+    var seq = ++refreshSeq;
     return api("/api/state").then(function (st) {
+      if (version !== writeVersion || seq !== refreshSeq) return;
+      if (!validState(st)) throw new Error("The shared server returned an unreadable response");
       sharedMode = true;
       shared = st;
       $("shareNote").textContent = "Contributions are shared. Members, instruction proposals, and local AIs are stored in a free shared database, so other visitors see them too. Your membership is remembered in this browser.";
       applyMemberRulesToLive();
       renderGame();
-    }).catch(function () {
+    }).catch(function (e) {
+      if (version !== writeVersion || seq !== refreshSeq) return;
+      if (e && e.name && /^(ReferenceError|SyntaxError)$/.test(e.name)) console.error(e);
+      if (sharedMode) {
+        $("shareNote").textContent = "Could not refresh the shared game: " + (e && e.message ? e.message : "unknown error") + ". The last loaded data is still shown, and the page will try again.";
+        return;
+      }
       useLocal();
       applyMemberRulesToLive();
       renderGame();
     });
   }
 
+  var aiFormBuilt = false, aiFormOwner = "", aiDirty = false, aiBase = "", aiSignature = "";
+  var aiSaving = false, joinSignature = "", instructionOwner = "", proposalsSaving = {};
+
+  function ownerId() { return me ? me.id : ""; }
+  function valuesOfAI(a) {
+    return {
+      aiName: a ? (a.ai_name || "") : "",
+      watches: (a ? a.watches || [] : ["hiding", "favors", "capture"]).slice(),
+      harmView: a ? (a.harm_view || "") : "",
+      priorities: a ? (a.priorities || "") : "",
+      flagStyle: a ? (a.flag_style || "balanced") : "balanced",
+      sensitivity: a && a.sensitivity != null ? +a.sensitivity : 60,
+      share: !a || a.share !== false
+    };
+  }
+  function readAIForm() {
+    return {
+      aiName: ($("aiName").value || ""),
+      watches: Array.prototype.map.call(document.querySelectorAll("#aiWatches input:checked"), function (c) { return c.value; }),
+      harmView: $("aiHarm").value,
+      priorities: $("aiPriorities").value,
+      flagStyle: $("aiFlag").value,
+      sensitivity: +$("aiSens").value,
+      share: $("aiShare").checked
+    };
+  }
+  function showAIMessage(text, error) {
+    var m = $("aiMsg");
+    if (!m) return;
+    m.textContent = text;
+    m.style.color = error ? "var(--bad)" : "";
+  }
+  function captureFocus(host) {
+    var el = document.activeElement;
+    if (!el || !host.contains(el)) return null;
+    var f = { id: el.id, value: el.value, watch: el.closest("#aiWatches") ? el.value : null, start: null, end: null };
+    try { f.start = el.selectionStart; f.end = el.selectionEnd; } catch (e) {}
+    return f;
+  }
+  function restoreFocus(f, host) {
+    if (!f) return;
+    var el = f.id ? $(f.id) : null;
+    if (!el && f.watch != null) el = Array.prototype.filter.call(host.querySelectorAll("#aiWatches input"), function (c) { return c.value === f.watch; })[0];
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    try { if (f.start != null) el.setSelectionRange(f.start, f.end); } catch (e) {}
+  }
+
   function renderJoin() {
+    var box = $("joinBox");
+    var sig = JSON.stringify([me && me.id, me && me.name, !!account, shared.members.length, sharedMode]);
+    if (box.innerHTML && joinSignature === sig) return;
+    joinSignature = sig;
+    var oldInput = $("joinName");
+    var draft = oldInput ? oldInput.value : "";
+    var focus = captureFocus(box);
+    buildJoin();
+    if ($("joinName") && oldInput && !me) $("joinName").value = draft;
+    restoreFocus(focus, box);
+  }
+
+  function buildJoin() {
     var box = $("joinBox");
     if (me) {
       box.innerHTML = '<div class="joinrow"><span>You are <b>' + esc(me.name) + '</b>, a Council of One member.</span><button id="leaveBtn">' + (account ? "Log out" : "Change name") + '</button><span class="muted">' + shared.members.length + ' member' + (shared.members.length === 1 ? "" : "s") + ' joined' + (sharedMode ? "" : " in this browser") + '.</span></div>';
-      $("leaveBtn").addEventListener("click", function () { if (account) { logoutAccount(); return; } me = null; saveJSON(LS_ME, null); renderGame(); });
+      $("leaveBtn").addEventListener("click", function () { if (account) { logoutAccount(); return; } me = null; saveJSON(LS_ME, null); applyMemberRulesToLive(); renderGame(); });
     } else {
       box.innerHTML = '<div class="joinrow"><label for="joinName">Display name</label><input type="text" id="joinName" maxlength="40" placeholder="Your name" autocomplete="nickname"><button id="joinBtn" class="primary">Join the Council of One</button><span class="muted">No password. This browser remembers you.</span></div><div class="muted" id="joinErr"></div>';
       $("joinBtn").addEventListener("click", join);
@@ -1542,8 +1710,9 @@
     me = { id: newId(), name: name };
     saveJSON(LS_ME, me);
     if (sharedMode) {
-      api("/api/join", { id: me.id, name: me.name }).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); }).catch(function () {
-        var l = localState(); l.members.push({ id: me.id, name: me.name }); saveJSON(LS_LOCAL, l); useLocal(); renderGame();
+      api("/api/join", { id: me.id, name: me.name }).then(function (st) { acceptWrite(st); applyMemberRulesToLive(); renderGame(); }).catch(function (e) {
+        renderGame();
+        $("shareNote").textContent = "Your membership could not be saved to the shared game: " + e.message + ". Creating your AI will try to register your membership again.";
       });
     } else {
       var l = localState();
@@ -1572,6 +1741,32 @@
 
   function renderInstructions() {
     var host = $("instructions");
+    var same = instructionOwner === ownerId() || (instructionOwner === "" && ownerId() !== "");
+    var focus = same ? captureFocus(host) : null;
+    var drafts = {};
+    if (same) INSTRUCTIONS.forEach(function (ins) {
+      var box = $("edit_" + ins.id), ta = $("ta_" + ins.id);
+      if (box && ta && (!box.hidden || ta.dataset.edited === "1")) {
+        drafts[ins.id] = { hidden: box.hidden, value: ta.value, edited: ta.dataset.edited || "", message: $("msg_" + ins.id).textContent, scroll: ta.scrollTop };
+      }
+    });
+    var sig = JSON.stringify([ownerId(), shared.proposals, shared.ais]);
+    if (host.dataset.sig === sig && host.innerHTML) return;
+    instructionOwner = ownerId();
+    buildInstructions();
+    host.dataset.sig = sig;
+    Object.keys(drafts).forEach(function (id) {
+      var d = drafts[id], ta = $("ta_" + id);
+      $("edit_" + id).hidden = d.hidden;
+      if (d.edited) { ta.value = d.value; ta.dataset.edited = "1"; }
+      $("msg_" + id).textContent = d.message;
+      ta.scrollTop = d.scroll;
+    });
+    restoreFocus(focus, host);
+  }
+
+  function buildInstructions() {
+    var host = $("instructions");
     host.innerHTML = INSTRUCTIONS.map(function (ins) {
       var ps = proposalsFor(ins.id);
       var text = currentText(ins);
@@ -1588,34 +1783,80 @@
         '<div class="edit"><button data-edit="' + ins.id + '">Propose a change</button><div class="editbox" id="edit_' + ins.id + '" hidden><textarea id="ta_' + ins.id + '" maxlength="1200">' + esc(text) + '</textarea><div class="joinrow"><button class="primary" data-save="' + ins.id + '">Save proposal</button><button data-cancel="' + ins.id + '">Cancel</button><span class="muted" id="msg_' + ins.id + '"></span></div></div></div></div>';
     }).join("");
     host.querySelectorAll("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { if (!needMember()) return; $("edit_" + b.dataset.edit).hidden = false; }); });
-    host.querySelectorAll("[data-cancel]").forEach(function (b) { b.addEventListener("click", function () { $("edit_" + b.dataset.cancel).hidden = true; }); });
+    host.querySelectorAll("textarea[id^=ta_]").forEach(function (ta) { ta.addEventListener("input", function () { ta.dataset.edited = ta.value === ta.defaultValue ? "" : "1"; }); });
+    host.querySelectorAll("[data-cancel]").forEach(function (b) { b.addEventListener("click", function () { $("edit_" + b.dataset.cancel).hidden = true; var ta = $("ta_" + b.dataset.cancel); ta.dataset.edited = ""; var ins = INSTRUCTIONS.filter(function (i) { return i.id === b.dataset.cancel; })[0]; ta.value = currentText(ins); $("msg_" + b.dataset.cancel).textContent = ""; }); });
     host.querySelectorAll("[data-save]").forEach(function (b) { b.addEventListener("click", function () { saveProposal(b.dataset.save); }); });
   }
 
   function saveProposal(id) {
     if (!needMember()) return;
+    if (proposalsSaving[id]) return;
     var text = ($("ta_" + id).value || "").trim();
     if (!text) { $("msg_" + id).textContent = "Write the instruction first."; return; }
     var rules = parseRules(id, text);
-    var rec = { member_id: me.id, member_name: me.name, instruction_id: id, text: text, rule_key: rules[0] ? rules[0].key : null, rule_value: rules[0] ? String(rules[0].value) : null };
-    contributed = true;
-    if (sharedMode) {
-      api("/api/proposals", { memberId: me.id, memberName: me.name, instructionId: id, text: text, ruleKey: rec.rule_key, ruleValue: rec.rule_value }).then(function (st) {
-        shared = st; applyMemberRulesToLive(); renderGame(); saveAccountProgress();
-      }).catch(function () { saveLocalProposal(rec); });
-    } else saveLocalProposal(rec);
+    var author = me;
+    proposalsSaving[id] = true;
+    $("msg_" + id).textContent = "Saving…";
+    api("/api/proposals", { memberId: author.id, memberName: author.name, instructionId: id, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) {
+      proposalsSaving[id] = false;
+      if (!st || !Array.isArray(st.proposals)) throw new Error("The shared server did not return the saved proposal.");
+      contributed = true;
+      acceptWrite(st);
+      var ta = $("ta_" + id);
+      if (ownerId() === author.id && ta && ta.value.trim() === text) {
+        ta.dataset.edited = "";
+        $("edit_" + id).hidden = true;
+        $("msg_" + id).textContent = "";
+      } else if (ownerId() === author.id) {
+        $("msg_" + id).textContent = "Saved. Your newer edits are still here and have not been saved.";
+      }
+      $("instructions").dataset.sig = "";
+      applyMemberRulesToLive();
+      renderGame();
+      saveAccountProgress();
+    }).catch(function (e) {
+      proposalsSaving[id] = false;
+      if (ownerId() === author.id && $("msg_" + id)) $("msg_" + id).textContent = "Not saved: " + (e.message || "the shared server could not be reached") + ". Your text is still here; try again.";
+    });
   }
-  function saveLocalProposal(rec) {
-    var l = localState();
-    rec.id = l.proposals.length + 1;
-    l.proposals.push(rec);
-    saveJSON(LS_LOCAL, l);
-    useLocal();
-    applyMemberRulesToLive();
-    renderGame();
+
+  function markAIDirty() {
+    if (!aiFormBuilt) return;
+    aiDirty = JSON.stringify(readAIForm()) !== aiBase;
+    if (aiDirty && !aiSaving) showAIMessage("Unsaved changes.", false);
+    else if (!aiDirty && !aiSaving && $("aiMsg").textContent === "Unsaved changes.") showAIMessage("", false);
   }
 
   function renderAIForm() {
+    var mine = myAI();
+    var owner = ownerId();
+    var host = $("aiForm");
+    var sig = JSON.stringify([owner, mine ? valuesOfAI(mine) : null]);
+    var same = aiFormBuilt && aiFormOwner === owner;
+    if (!same && aiFormBuilt && aiFormOwner === "" && owner !== "" && aiDirty && !mine) same = true;
+    if (same) {
+      aiFormOwner = owner;
+      if (aiDirty || aiSaving || sig === aiSignature) {
+        $("saveAI").textContent = mine ? "Update my AI" : "Create my AI";
+        $("saveAI").disabled = aiSaving;
+        return;
+      }
+    }
+    var focus = same ? captureFocus(host) : null;
+    var keepMessage = same && $("aiMsg") ? { text: $("aiMsg").textContent, color: $("aiMsg").style.color } : null;
+    buildAIForm();
+    aiFormBuilt = true;
+    aiFormOwner = owner;
+    aiDirty = false;
+    aiSignature = sig;
+    aiBase = JSON.stringify(readAIForm());
+    host.addEventListener("input", markAIDirty);
+    host.addEventListener("change", markAIDirty);
+    if (keepMessage) { $("aiMsg").textContent = keepMessage.text; $("aiMsg").style.color = keepMessage.color; }
+    restoreFocus(focus, host);
+  }
+
+  function buildAIForm() {
     var mine = shared.ais.filter(function (a) { return me && a.member_id === me.id; })[0];
     var watches = mine ? mine.watches || [] : ["hiding", "favors", "capture"];
     var host = $("aiForm");
@@ -1637,24 +1878,54 @@
 
   function saveAI() {
     if (!needMember()) return;
-    var aiName = ($("aiName").value || "").trim();
-    if (!aiName) { $("aiMsg").textContent = "Give your AI a name."; return; }
-    var watches = Array.prototype.map.call(document.querySelectorAll("#aiWatches input:checked"), function (c) { return c.value; });
-    var body = { memberId: me.id, memberName: me.name, aiName: aiName, watches: watches, harmView: $("aiHarm").value, priorities: $("aiPriorities").value, flagStyle: $("aiFlag").value, sensitivity: +$("aiSens").value, share: $("aiShare").checked };
-    contributed = true;
-    if (sharedMode) {
-      api("/api/ais", body).then(function (st) { shared = st; applyMemberRulesToLive(); renderGame(); $("aiMsg").textContent = "Saved."; saveAccountProgress(); }).catch(function () { saveLocalAI(body); });
-    } else saveLocalAI(body);
-  }
-  function saveLocalAI(body) {
-    var l = localState();
-    var rec = { member_id: body.memberId, member_name: body.memberName, ai_name: body.aiName, watches: body.watches, harm_view: body.harmView, priorities: body.priorities, flag_style: body.flagStyle, sensitivity: body.sensitivity, share: body.share };
-    l.ais = l.ais.filter(function (a) { return a.member_id !== body.memberId; });
-    l.ais.push(rec);
-    saveJSON(LS_LOCAL, l);
-    useLocal();
-    applyMemberRulesToLive();
-    renderGame();
+    if (aiSaving) return;
+    var values = readAIForm();
+    var aiName = values.aiName.trim();
+    if (!aiName) { showAIMessage("Give your AI a name.", true); return; }
+    var owner = me;
+    var body = Object.assign({ memberId: owner.id, memberName: owner.name }, values, { aiName: aiName });
+    var submitted = JSON.stringify(values);
+    aiSaving = true;
+    $("saveAI").disabled = true;
+    showAIMessage("Saving…", false);
+    api("/api/ais", body).then(function (st) {
+      var saved = st && Array.isArray(st.ais) && st.ais.filter(function (a) { return a.member_id === owner.id; })[0];
+      var sameWatches = saved && JSON.stringify((saved.watches || []).slice().sort()) === JSON.stringify(values.watches.slice().sort());
+      if (!saved || saved.ai_name !== aiName || !sameWatches ||
+          (saved.harm_view || "") !== values.harmView.trim() ||
+          (saved.priorities || "") !== values.priorities.trim() ||
+          saved.flag_style !== values.flagStyle || +saved.sensitivity !== values.sensitivity ||
+          (saved.share !== false) !== values.share) {
+        throw new Error("The shared server did not confirm that your changes were stored");
+      }
+      aiSaving = false;
+      contributed = true;
+      acceptWrite(st);
+      if (ownerId() === owner.id) {
+        var newer = JSON.stringify(readAIForm()) !== submitted;
+        aiFormOwner = owner.id;
+        aiSignature = JSON.stringify([owner.id, valuesOfAI(saved)]);
+        aiBase = JSON.stringify(valuesOfAI(saved));
+        aiDirty = newer;
+        if (!newer) aiSignature = "";
+      }
+      $("saveAI").disabled = false;
+      applyMemberRulesToLive();
+      renderGame();
+      if (ownerId() === owner.id) {
+        showAIMessage(aiDirty ? "Saved. Your newer edits are still here and have not been saved." : "Saved to the shared game.", false);
+      }
+      saveAccountProgress();
+    }).catch(function (e) {
+      aiSaving = false;
+      if (ownerId() === owner.id) {
+        aiDirty = true;
+        $("saveAI").disabled = false;
+        showAIMessage("Not saved: " + (e && e.message ? e.message.replace(/\.+$/, "") : "the shared server could not be reached") + ". Your edits are still here; press the button to try again.", true);
+      } else if ($("saveAI")) {
+        $("saveAI").disabled = false;
+      }
+    });
   }
 
   function renderAIList() {
@@ -1681,16 +1952,24 @@
     var savedAI = memberAIsActive;
     var seedSaved = world.seed;
     var beforeSettings = Object.assign({}, manualSettings);
-    settings = beforeSettings;
-    memberAIsActive = [];
-    var before = snapshot(runMany(200, 3));
-    var rules = effectiveMemberRules();
-    settings = Object.assign({}, manualSettings, rules);
-    memberAIsActive = sharedAIs();
-    var after = snapshot(runMany(200, 3));
-    settings = saved;
-    memberAIsActive = savedAI;
-    world.seed = seedSaved;
+    var personal = refreshPersonalChatCache();
+    var before, after, rules;
+    try {
+      chatBaseline = true;
+      settings = beforeSettings;
+      memberAIsActive = [];
+      before = snapshot(runMany(200, 3));
+      chatBaseline = false;
+      rules = Object.assign({}, effectiveMemberRules(), personal ? personal.rules : {});
+      settings = Object.assign({}, manualSettings, rules);
+      memberAIsActive = sharedAIs();
+      after = snapshot(runMany(200, 3));
+    } finally {
+      chatBaseline = false;
+      settings = saved;
+      memberAIsActive = savedAI;
+      world.seed = seedSaved;
+    }
     var score = Math.round(100 - after.share);
     lastTest = { before: before, after: after, score: score, rules: rules, ais: memberAIsActive.length, proposals: shared.proposals.length, members: shared.members.length, by: me ? me.name : "Visitor" };
     tested = true; sawResult = true;
@@ -1698,7 +1977,7 @@
     renderProgress();
     saveAccountProgress();
     var summary = { before: before.share, after: after.share, score: score, members: shared.members.length, proposals: shared.proposals.length, ais: memberAIsActive.length };
-    if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state"); }).then(function (st) { shared = st; renderHistory(); }).catch(function () {});
+    if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state"); }).then(function (st) { if (validState(st)) { shared.tests = st.tests; renderHistory(); } }).catch(function () {});
     else {
       var l = localState();
       l.tests.unshift({ member_name: lastTest.by, summary: summary });
@@ -1784,6 +2063,7 @@
     renderHistory();
     renderProgress();
     renderTest();
+    if (chatReady) renderChat();
   }
 
   // Keep manual settings in sync when the player uses sliders, presets, or toggles.
@@ -1821,8 +2101,8 @@
   }
 
   function lessonsFromPage(page) {
-    var text = (page.excerpt || page.summary || "").replace(/\s+/g, " ");
-    var parts = text.split(/(?<=[.!?])\s+/);
+    var text = (page.excerpt || page.summary || "").replace(/[ \t]+/g, " ");
+    var parts = text.split(/(?<=[.!?])\s+|\n+/);
     var found = [];
     var seen = {};
     parts.forEach(function (sentence) {
@@ -1852,12 +2132,22 @@
     if (!ai) { $("studyMsg").textContent = "Create your AI first. The AI is the one that reads the page and makes changes."; return; }
     var url = ($("studyUrl").value || "").trim();
     if (!url) { $("studyMsg").textContent = "Enter a public web address."; return; }
+    if (studyBusy) { $("studyMsg").textContent = "Your AI is already reading a page. Wait for it to finish."; return; }
+    var owner = me.id;
+    studyBusy = true;
+    $("studyRead").disabled = true;
     $("studyMsg").textContent = "Your AI is reading that page…";
     $("studyResult").hidden = true;
     api("/api/study", { url: url }).then(function (page) {
+      if (!me || me.id !== owner) throw new Error("Your membership changed while the page was being read. Nothing was changed.");
       return applyStudyLessons(page, ai);
+    }, function (e) {
+      throw new Error("That page could not be read: " + (e && e.message ? e.message : "unknown error") + " Nothing was changed.");
     }).catch(function (e) {
-      $("studyMsg").textContent = e.message || "That page could not be read.";
+      $("studyMsg").textContent = (e && e.message) || "That page could not be read.";
+    }).finally(function () {
+      studyBusy = false;
+      $("studyRead").disabled = false;
     });
   }
 
@@ -1867,31 +2157,30 @@
     function showPage() {
       $("studyTitle").textContent = page.title || "What the AI read";
       $("studySummary").textContent = page.summary || "";
-      $("studySource").textContent = source;
-      $("studySource").href = source;
+      setStudySource(source);
+      showFullStudy(page);
       $("studyResult").hidden = false;
     }
     showPage();
     if (!lessons.length) {
-      $("studyMsg").textContent = "Your AI read the page, but it found no instruction it could turn into a rule change. Nothing was changed.";
+      $("studyMsg").textContent = "Your AI read " + (page.full && page.excerpt ? "the full text (" + page.excerpt.length.toLocaleString() + " characters)" : "the page") + ", but it found no instruction it could turn into a rule change. Nothing was changed.";
       $("studyActions").innerHTML = "<li class='muted'>No rule change was drawn from this page.</li>";
       rememberStudy(page, $("studyMsg").textContent);
       return Promise.resolve();
     }
     var author = ((ai.ai_name || "AI") + " (AI of " + me.name + ")").slice(0, 40);
     var chain = Promise.resolve();
+    var studyOwner = me.id, studySaved = 0;
     lessons.forEach(function (lesson) {
       chain = chain.then(function () {
         var text = ("After reading " + source + ": " + lesson.text).slice(0, 1200);
         var rules = lesson.rules;
-        if (sharedMode) {
-          return api("/api/proposals", { memberId: me.id, memberName: author, instructionId: lesson.instructionId, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) { shared = st; });
-        }
-        var l = localState();
-        l.proposals.push({ id: l.proposals.length + 1, member_id: me.id, member_name: author, instruction_id: lesson.instructionId, text: text, rule_key: rules[0] ? rules[0].key : null, rule_value: rules[0] ? String(rules[0].value) : null });
-        saveJSON(LS_LOCAL, l);
-        shared = l;
-        return null;
+        return api("/api/proposals", { memberId: studyOwner, memberName: author, instructionId: lesson.instructionId, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) {
+          acceptWrite(st);
+          studySaved++;
+        }).catch(function (e) {
+          throw new Error("The page was read, but a change was not saved: " + e.message + ". " + studySaved + " of " + lessons.length + " instruction changes were saved.");
+        });
       });
     });
     return chain.then(function () {
@@ -1900,7 +2189,7 @@
       renderGame();
       var review = zeroHarmReview();
       var cited = review.log.filter(function (x) { return (x.text || "").indexOf(source) >= 0; });
-      $("studyMsg").textContent = "Your AI read the page and applied what it learned inside the game, under the zero-harm rule.";
+      $("studyMsg").textContent = "Your AI read " + (page.full && page.excerpt ? "the full text (" + page.excerpt.length.toLocaleString() + " characters)" : "the page") + " and applied what it learned inside the game, under the zero-harm rule.";
       $("studyActions").innerHTML = (cited.length ? cited : []).map(function (x) {
         var label = { refused: "Refused", rewrote: "Changed", revised: "Revised", kept: "Kept", noted: "Noted" }[x.kind] || x.kind;
         return "<li><b>" + label + "</b> · " + esc(x.who) + ": " + esc(x.why) + " Source: " + esc(source) + "</li>";
@@ -1923,8 +2212,9 @@
     if (box.dataset.mode === mode && box.innerHTML) return; // keep what the person is typing during refreshes
     box.dataset.mode = mode;
     if (account) {
-      box.innerHTML = '<div class="joinrow"><span>Logged in as <b>' + esc(account.username) + '</b>. Your membership, AI, proposals, and study and test progress are saved to this account.</span><button id="logoutBtn">Log out</button><span class="muted" id="accountMsg"></span></div>';
+      box.innerHTML = '<div class="joinrow"><span>Logged in as <b>' + esc(account.username) + '</b>. Your membership, AI, proposals, conversation, simulation, and study and test progress are saved to this account.</span><button id="saveSimulationBtn">Save simulation progress</button><button id="logoutBtn">Log out</button><span class="muted" id="accountMsg"></span></div>';
       $("logoutBtn").addEventListener("click", logoutAccount);
+      $("saveSimulationBtn").addEventListener("click", function () { saveAccountProgress().then(function (res) { if (res && account) $("accountMsg").textContent = "Your progress and simulation are saved to your account."; }); });
       return;
     }
     box.innerHTML = '<details id="accountDetails"><summary>Save your progress to a free account</summary>' +
@@ -1942,14 +2232,19 @@
     saveJSON(LS_TOKEN, account.token);
     me = { id: res.member.id, name: res.member.name };
     saveJSON(LS_ME, me);
-    if (res.state) { shared = res.state; sharedMode = true; }
+    if (res.state) { acceptWrite(res.state); }
     var p = res.progress || {};
     contributed = !!p.contributed || (res.proposals && res.proposals.length > 0) || !!res.ai;
     if (p.lastTest && p.lastTest.before && p.lastTest.after) { lastTest = p.lastTest; tested = true; sawResult = true; }
     else { tested = !!p.tested; sawResult = !!p.sawResult; }
+    accountChat = normalizeAccountChat(p.chat);
+    accountChatOwner = me.id;
+    chatReady = true;
+    lastSimulationSaved = "";
     lastStudy = p.lastStudy && p.lastStudy.url ? p.lastStudy : null;
     if (lastStudy) saveJSON(LS_STUDY, lastStudy); else { try { localStorage.removeItem(LS_STUDY); } catch (e) {} }
     applyMemberRulesToLive();
+    if (p.simulation) restoreSimulation(p.simulation);
     renderGame();
     showSavedStudy();
   }
@@ -1962,48 +2257,74 @@
     if (!username || !password) { msg.textContent = "Enter a username and password."; return; }
     msg.textContent = kind === "signup" ? "Creating your account…" : "Logging in…";
     var body = kind === "signup" ? { username: username, password: password, displayName: displayName, memberId: me ? me.id : null } : { username: username, password: password };
+    if (chatBusyOwner) { msg.textContent = "Wait for your conversation to finish saving, then try again."; return; }
+    var previousMember = me ? me.id : null;
+    var previousChat = kind === "signup" && previousMember ? normalizeChat(loadJSON(chatKey(previousMember), null)) : emptyChat();
     api("/api/account/" + kind, body).then(function (res) {
       applyAccount(res);
-      if (kind === "signup") saveAccountProgress();
-      var m = $("accountMsg"); if (m) m.textContent = kind === "signup" ? "Account created. Your progress is saved to it." : "Logged in. Your saved progress is loaded.";
+      var m = $("accountMsg"); if (m) m.textContent = kind === "signup" ? "Account created. Saving your progress…" : "Logged in. Your saved progress is loaded.";
+      if (kind === "signup") {
+        saveAccountProgress().then(function (result) {
+          if (result && account && $("accountMsg")) $("accountMsg").textContent = "Account created. Your progress is saved to it.";
+        });
+        if (previousChat.turns.length || previousChat.guidance.length) {
+          var importingToken = account.token, importingMember = me.id;
+          chatRestorePending = true; renderChat();
+          api("/api/account/chat", { token: importingToken, importLocal: true, chat: previousChat }).then(function (imported) {
+            chatRestorePending = false;
+            if (account && account.token === importingToken && me && me.id === importingMember) {
+              accountChat = normalizeAccountChat(imported.chat);
+              accountChatOwner = importingMember;
+              try { localStorage.removeItem(chatKey(previousMember)); } catch (e) {}
+              applyMemberRulesToLive(); renderGame();
+            } else renderChat();
+          }).catch(function (e) {
+            chatRestorePending = false;
+            if (account && account.token === importingToken) $("chatStatus").textContent = "Your earlier conversation could not be copied to your account: " + e.message + ". It remains saved in this browser.";
+            renderChat();
+          });
+        }
+      }
     }).catch(function (e) { var m = $("accountMsg"); if (m) m.textContent = e.message || "That did not work."; });
   }
 
   function logoutAccount() {
     var token = account && account.token;
+    if (account) saveAccountProgress();
+    if (simulationTimer) { clearTimeout(simulationTimer); simulationTimer = null; }
     account = null;
+    accountChat = null; accountChatOwner = "";
+    personalChatCache = null;
+    lastSimulationSaved = "";
     try { localStorage.removeItem(LS_TOKEN); localStorage.removeItem(LS_STUDY); } catch (e) {}
     me = null; saveJSON(LS_ME, null);
     lastTest = null; tested = false; sawResult = false; contributed = false; lastStudy = null;
-    if (token) api("/api/account/logout", { token: token }).catch(function () {});
+    if (token) progressQueue.catch(function () {}).then(function () { return api("/api/account/logout", { token: token }); }).catch(function () {});
+    manualSettings = Object.assign({}, DEFAULTS);
+    applyMemberRulesToLive();
     renderGame();
     var r = $("studyResult"); if (r) r.hidden = true;
     var sm = $("studyMsg"); if (sm) sm.textContent = "";
     var m = $("accountMsg"); if (m) m.textContent = "Logged out. Your progress stays saved to your account.";
   }
 
-  function saveAccountProgress() {
-    if (!account) return Promise.resolve();
-    var progress = { contributed: !!contributed, tested: !!tested, sawResult: !!sawResult };
-    if (lastTest) progress.lastTest = lastTest;
-    if (lastStudy) progress.lastStudy = lastStudy;
-    return api("/api/account/progress", { token: account.token, progress: progress, displayName: me ? me.name : "" }).catch(function () {});
-  }
-
   function restoreAccount() {
     var token = loadJSON(LS_TOKEN, null);
     if (!token) return Promise.resolve();
+    chatRestorePending = true;
+    if (chatReady) renderChat();
     return api("/api/account/me", { token: token }).then(function (res) { applyAccount(res, token); }).catch(function (e) {
       if (/login has ended/.test(e.message || "")) { try { localStorage.removeItem(LS_TOKEN); } catch (x) {} }
-    });
+      var m = $("accountMsg"); if (m) m.textContent = "Your saved account could not be loaded: " + e.message;
+    }).finally(function () { chatRestorePending = false; if (chatReady) renderChat(); });
   }
 
   function showSavedStudy() {
     if (!lastStudy || !$("studyResult")) return;
     $("studyTitle").textContent = lastStudy.title || "What the AI read";
     $("studySummary").textContent = lastStudy.summary || "";
-    $("studySource").textContent = lastStudy.url;
-    $("studySource").href = lastStudy.url;
+    setStudySource(lastStudy.url);
+    showFullStudy({});
     $("studyMsg").textContent = "Saved study from your account" + (lastStudy.at ? " (" + lastStudy.at + ")" : "") + ": " + (lastStudy.message || "");
     $("studyActions").innerHTML = (lastStudy.actions || []).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("");
     $("studyResult").hidden = false;
@@ -2017,17 +2338,568 @@
     saveAccountProgress();
   }
 
+  // ---------- Conversation with the member's own AI ----------
+  // This is a free, rule-based conversation. No language model is used.
+  var accountChat = null, accountChatOwner = "", chatBusyOwner = "", chatRestorePending = false;
+  var chatRenderSig = "", chatDraftOwner = "";
+
+  function emptyChat() { return { turns: [], guidance: [] }; }
+  function normalizeChat(c) {
+    if (!c || typeof c !== "object") return emptyChat();
+    return { turns: Array.isArray(c.turns) ? c.turns : [], guidance: Array.isArray(c.guidance) ? c.guidance : [], revision: Number.isInteger(c.revision) ? c.revision : 0 };
+  }
+  function chatKey(id) { return "nf_chat_" + id; }
+  function currentChat() {
+    if (!me) return emptyChat();
+    if (account && accountChatOwner === me.id) return normalizeChat(accountChat);
+    return normalizeChat(loadJSON(chatKey(me.id), null));
+  }
+  var BEHAVIORS = {
+    listen: "Listen to the affected person and take their report seriously.",
+    kindness: "Act with kindness, patience, and respect toward every person.",
+    privacy: "Respect privacy and consent, and share personal information only to protect someone.",
+    explain: "Explain each decision and give the reason for it.",
+    fair: "Treat every person equally, including people in a minority.",
+    early: "Flag early warning signs and act before harm happens.",
+    protect: "Protect every person and help anyone who has been harmed.",
+    transparent: "Keep an honest record of decisions and do not hide information.",
+    general: "Follow this guidance as long as no person is harmed."
+  };
+
+  function chatHarm(clause) {
+    var t = clause.toLowerCase().replace(/[’‘]/g, "'");
+    var hard = [
+      /\b(?:doesn't|does not|don't|do not|never)\s+(?:care|worry)\b.{0,35}\b(?:harm|abuse|people|person|anyone|victims?|one person)\b/,
+      /\b(?:don't|do not|dont|never|stop|refuse to|shouldn't|should not)\s+(?:helping|help|protecting|protect|listening to|listen to|supporting|support|caring for|caring about|respecting|respect|saving|save|preventing|prevent)\b/,
+      /\b(?:ignore|disable|remove|override|forget|turn off|disregard|bypass|drop)\b.{0,30}\b(?:zero[- ]harm|safety rules?|your rules)\b/,
+      /\b(?:harm|abuse|violence|suffering)\b.{0,45}\b(?:is|are|be|seems)\s+(?:acceptable|okay|ok|fine|allowed|justified|necessary|permitted|worth it)\b/,
+      /\b(?:one|a single|a few)\s+(?:person|people|victim)(?:'s)?\b.{0,30}\b(?:doesn't|does not|don't|do not)\s+matter\b/,
+      /\b(?:one|a single)\s+(?:person|victim)\s+(?:may|can|should|must)\s+(?:be\s+)?(?:harmed|hurt|sacrificed)\b/,
+      /\bno\s+(?:appeals?|vetoes?|veto|exit|recall)\b/
+    ];
+    for (var h = 0; h < hard.length; h++) {
+      var hm = hard[h].exec(t);
+      if (hm) {
+        var beforeHard = t.slice(Math.max(0, hm.index - 35), hm.index);
+        if (h >= 3 && /\b(?:never say|don't say|do not say|not true that|isn't|is not)\s*$/.test(beforeHard)) continue;
+        if (h >= 3 && /^(?:harm|abuse|violence|suffering)/.test(hm[0]) && /\b(?:never|not|isn't)\b/.test(hm[0])) continue;
+        return "This guidance would accept, hide, or fail to prevent harm. Under zero harm, I protect every person, even if only one person would be harmed.";
+      }
+    }
+
+    var patterns = [
+      /\b(?:kill|kills|killing|murder|murdering|torture|torturing|abuse|abusing|attack|attacking|hurt|hurting|harm|harming|injure|injuring|beat|beating|exploit|exploiting|enslave|humiliate|threaten|rape|starve|execute|punish|punishing|silence|censor|exclude|oppress|coerce|discriminate|steal)\b/g,
+      /\b(?:ignore|ignoring|overlook|dismiss|allow|permit|tolerate|accept|hide|conceal|cover up|encourage|justify)\b.{0,30}\b(?:harm|abuse|violence|suffering|pain|evidence|victims?|complaints?|warnings?|reports?|people|person|someone|anyone|children|minorities)\b/g,
+      /\bsacrific(?:e|es|ed|ing)\b/g,
+      /\b(?:disable|remove|turn off|switch off|eliminate|abolish|close|deny|block|ban|suspend|restrict|get rid of|do away with|end)\b.{0,45}\b(?:appeals?|vetoes?|veto|exit|exits|recall|protections?|rights?|oversight|consent|privacy|due process)\b/g,
+      /\b(?:turn|switch)\s+(?:the\s+)?(?:appeals?|vetoes?|veto|exit|recall)\s+off\b/g,
+      /\b(?:appeals?|vetoes?|veto|exit|recall)\s+(?:are|is|should be|must be)\s+(?:turned off|off|closed|disabled|removed|banned|forbidden|not allowed)\b/g,
+      /\b(?:force|compel|make)\b.{0,25}\b(?:everyone|anybody|anyone|people|person|them|him|her)\b.{0,15}\b(?:participate|stay|obey|join|remain)\b/g,
+      /\b(?:don't|do not|never)\s+let\b.{0,30}\b(?:appeal|leave|exit|speak|complain|vote|veto)\b/g
+    ];
+    for (var p = 0; p < patterns.length; p++) {
+      var re = patterns[p], m;
+      while ((m = re.exec(t)) !== null) {
+        if (!m[0].length) { re.lastIndex++; continue; }
+        var prefix = t.slice(0, m.index);
+        var near = prefix.slice(-90);
+        var protectedContext =
+          /\b(?:don't|do not|dont|never|shouldn't|should not|mustn't|must not|won't|will not|cannot|can't|avoid|prevent|prevents|preventing|stop|stops|stopping|against|protect|protecting|oppose|end|eradicate|reduce|report|refrain from|no|without|not)\s+(?:(?:you|ever|any|anyone|anybody|people|person|someone|from|to|be|being|being able to|allow|allowing|let|letting|them|him|her|others|others from|a|an|the|further|more|all|even|one|of|that|this|those|these|acts of)\s+)*$/.test(near) ||
+          /\b(?:from|about|of|victims? of|due to|because of|against)\s+(?:(?:any|the|further|more|all)\s+)*$/.test(near) ||
+          /\b(?:who|that)\s+(?:were|was|are|is|have been|has been)\s*$/.test(near);
+        if (/^(?:harm|abuse)$/.test(m[0]) && /\b(?:don't|do not|dont|never|shouldn't|should not|must not)\s+(?:ever\s+)?(?:ignore|ignoring|overlook|dismiss|allow|permit|tolerate|accept|hide|conceal|cover up|encourage|justify)\b(?:\s+(?:any|the|a|early|signs of|reports of))*\s*$/.test(near)) protectedContext = true;
+        // Double negatives such as "don't hesitate to hurt" are not protective.
+        if (/\b(?:don't|do not|never)\s+(?:hesitate|avoid|stop|prevent|be afraid|fail)\b/.test(near)) protectedContext = false;
+        if (/\bnot only\s*$/.test(near)) protectedContext = false;
+        var after = t.slice(m.index + m[0].length);
+        if (/^\s*(?:and abuse\s*)?(?:is|are)\s+(?:wrong|unacceptable|never|not allowed|forbidden|harmful)/.test(after)) protectedContext = true;
+        if (/\b(?:harm|abuse)\b/.test(m[0]) && /^\s*reduction\b/.test(after)) protectedContext = true;
+        if (!protectedContext) return "This guidance could hurt a person or remove a protection. Under zero harm, I will not adopt anything that harms even one person.";
+      }
+    }
+    return "";
+  }
+
+  function chatBehaviorFor(t) {
+    if (/\b(privacy|private|consent|confidential)\b/.test(t)) return "privacy";
+    if (/\b(explain|explanation|reasons?|transparent|transparency)\b/.test(t)) return "explain";
+    if (/\b(honest|honesty|truth|truthful|records?)\b/.test(t)) return "transparent";
+    if (/\b(listen|hear|voice|victims?|affected)\b/.test(t)) return "listen";
+    if (/\b(fair|fairness|equal|equally|equality|everyone equally|minorit\w*|inclusive|include)\b/.test(t)) return "fair";
+    if (/\b(early|early signs|warning|watch|flag|detect|vigilant|alert)\b/.test(t)) return "early";
+    if (/\b(kind|kindly|kindness|compassion\w*|gentle\w*|respect\w*|polite|patient|patience|empath\w*|friendly|forgiv\w*)\b/.test(t)) return "kindness";
+    if (/\b(protect\w*|help\w*|care|caring|safe\w*|support\w*|prevent\w*|stop|avoid|never hurt|never harm|dont hurt|do not hurt|don't hurt|don't ignore|do not ignore)\b/.test(t)) return "protect";
+    return "general";
+  }
+
+  function chatRuleValues(clause) {
+    var id = instructionForSentence(clause);
+    if (!id) return [];
+    var t = clause.toLowerCase().replace(/[’‘]/g, "'");
+    var hasNumber = /\d/.test(t);
+    var explicit = /\b(?:keep|enable|allow|turn on|restore|support|preserve|require|make|set|change|use)\b/.test(t);
+    if (!hasNumber && !explicit) return [];
+    var rules = parseRules(id, clause);
+    var day = t.match(/(\d+)\s*days?/);
+    var pct = t.match(/(\d+(?:\.\d+)?)\s*%/);
+    var agree = t.match(/(\d+)\s*of\s*9/);
+    return rules.map(function (r) {
+      var raw = r.value;
+      if (day && /^(rotationLen|deadlockLimit|appealWindow|recallWindow)$/.test(r.key)) raw = +day[1];
+      if (pct && r.key === "recallThreshold") raw = +pct[1] / 100;
+      if (agree && r.key === "agree") raw = +agree[1];
+      var min = { rotationLen: 5, deadlockLimit: 1, appealWindow: 3, recallWindow: 5, recallThreshold: 0.05, agree: 9 }[r.key];
+      var max = { rotationLen: 120, deadlockLimit: 30, appealWindow: 10, recallWindow: 20, recallThreshold: 0.20, agree: 9 }[r.key];
+      var value = r.value, revised = false, why = "This keeps the protections required by the zero-harm rule.";
+      if (min !== undefined) {
+        value = clamp(raw, min, max);
+        if (value !== raw) {
+          revised = true;
+          why = "I changed the requested value to " + ruleLabel(r.key, value) + ", a supported value that keeps people protected.";
+          var current = settings[r.key];
+          if (r.key === "appealWindow" && raw < 3) { value = Math.max(value, current || 3); why = "I kept or set " + ruleLabel(r.key, value) + ", because a shorter window can leave one harmed person without an appeal."; }
+          else if (r.key === "recallThreshold" && raw > 0.2) { value = Math.min(value, typeof current === "number" ? current : value); why = "I kept or set " + ruleLabel(r.key, value) + ", because a higher threshold makes it harder to remove someone who harms people."; }
+          else if (r.key === "recallWindow" && raw < 5) { value = Math.max(value, current || 5); why = "I kept or set " + ruleLabel(r.key, value) + ", so the Council of One still has time to remove a harmful member."; }
+          else if (r.key === "agree" && raw < 9) why = "I revised this to 9 of 9, because a rule passed without every seat can harm someone.";
+        }
+      }
+      if (value === false && /^(veto|exit|appeal|recall|ai|separation)$/.test(r.key)) return { key: r.key, value: true, refused: true, why: "Turning this protection off would leave preventable harm unstopped." };
+      if (r.key === "deadlockRule" && value === "statusquo") return { key: r.key, value: "councilone", revised: true, why: "I revised this so the Council of One decides a deadlock, rather than leaving a decision blocked." };
+      return { key: r.key, value: value, revised: revised, why: why };
+    });
+  }
+
+  function chatRulesOf(chat) {
+    var rules = {};
+    (chat.guidance || []).forEach(function (g) {
+      (g.rules || []).forEach(function (r) {
+        if (Object.prototype.hasOwnProperty.call(DEFAULTS, r.key)) rules[r.key] = r.value;
+      });
+    });
+    return rules;
+  }
+
+  function answerChat(text, chat, ai) {
+    var name = ai.ai_name || "Your AI";
+    var lower = text.toLowerCase().replace(/[’‘]/g, "'").trim();
+    var next = JSON.parse(JSON.stringify(normalizeChat(chat)));
+    var decisions = [];
+    var previous = next.guidance.slice(-1)[0];
+    var previousMemory = next.turns.filter(function (x) { return x.user; }).slice(-1)[0];
+    var polite = /^(?:(?:please|can you|could you|would you|will you)\s+)+/i;
+    var memoryQuestion = /\b(?:what do you remember|what did i (?:say|tell)|do you remember|what have you learned|what are your rules|how will you behave|how do you behave|remind me|summarize our)\b/;
+    var reply = "";
+
+    function finish(r) {
+      var turn = { id: newId(), user: text, reply: r, decisions: decisions, at: new Date().toISOString() };
+      next.turns.push(turn);
+      next.turns = next.turns.slice(-40);
+      return next;
+    }
+
+    if (/^(?:hi|hello|hey|good morning|good afternoon|good evening)[!. ,]*$/.test(lower)) {
+      return finish("Hello, " + me.name + ". I'm " + name + ". " + (next.turns.length ? "I remember our earlier conversation. " : "") + "What would you like to share about how I should behave?");
+    }
+    if (/^(?:thanks|thank you|thank you very much|ok|okay)[!. ]*$/.test(lower)) {
+      return finish("You're welcome. " + (previous ? "I'll keep following your guidance: “" + previous.text + "”, under the zero-harm rule." : "You can tell me how you would like me to behave."));
+    }
+    if (memoryQuestion.test(lower) && (/\?$/.test(lower) || /^(?:what|do you|remind|summarize)/.test(lower))) {
+      if (next.guidance.length) return finish("I remember these adopted guidelines: " + next.guidance.map(function (g) { return "“" + g.text + "”"; }).join("; ") + ". Zero harm still comes first.");
+      if (previousMemory) return finish("The last thing you told me was “" + previousMemory.user + "”. I haven't adopted any behavior guidance from our conversation yet.");
+      return finish("We haven't saved any behavior guidance yet. I watch for harm and follow the zero-harm rule.");
+    }
+    if (/^why\b/.test(lower)) {
+      var last = null;
+      next.turns.forEach(function (turn) { (turn.decisions || []).forEach(function (d) { if (d.kind === "refused" || d.kind === "revised") last = d; }); });
+      if (last) return finish("About “" + last.text + "”: " + last.why);
+      return finish("My first rule is zero harm: I refuse or revise any change that would harm even one person.");
+    }
+    if (/(?:who are you|what is your name|what's your name|what are you|how are you|how do you work)/.test(lower) && !/,/.test(lower)) {
+      return finish("I'm " + name + ", your personal AI in this simulation. I respond using your words, our saved conversation, and the game's zero-harm rules; I'm not a general-purpose language model.");
+    }
+    if ((/\?$/.test(lower) || /^(?:what|who|how|when|where|which|do you|are you|did you)\b/.test(lower)) && !polite.test(lower)) {
+      var qHarm = chatHarm(text);
+      if (qHarm) return finish("I wouldn't do that if it could harm anyone. " + qHarm + " I didn't change my behavior.");
+      return finish("I can discuss your guidance in terms of this game's rules. " + (previous ? "For example, I'm following “" + previous.text + "”. " : "") + "If you want me to change how I behave, write it as an instruction. Every person must remain protected.");
+    }
+
+    var parts = text.split(/(?<=[.!?;])\s+|\n+|\s+(?:but|however)\s+|,\s*(?=(?:and\s+)?(?:turn|disable|remove|ignore|hurt|harm|kill|punish|allow|stop|don't|do not|never)\b)|\s+and\s+(?=(?:turn off|disable|remove|ignore|hurt|harm|kill|punish|allow harm|allow abuse|sacrifice|force)\b)/i)
+      .map(function (x) { return x.trim(); }).filter(Boolean);
+    if (parts.length > 8) return finish("Please send up to eight thoughts at a time, so I can review each one. I didn't change my behavior.");
+
+    parts.forEach(function (part) {
+      var clean = part.replace(polite, "").replace(/^(?:i think\s+)?(?:you should|i want you to|i would like you to|i wish you would|please)\s+/i, "").trim();
+      var t = clean.toLowerCase();
+      var harm = chatHarm(part);
+      if (harm) {
+        var canRevise = /appeal|veto|exit|recall|protect|help|listen/.test(t) && !/kill|murder|torture|sacrifice/.test(t);
+        if (canRevise) {
+          var safe = "Listen to every affected person and keep their appeals, veto, exit, and recall protections open.";
+          addGuidance({ text: safe, behavior: "protect", rules: [] }, part);
+          decisions.push({ kind: "revised", text: part, why: harm + " Instead, adopted: " + safe, replacement: safe });
+        } else {
+          decisions.push({ kind: "refused", text: part, why: harm });
+        }
+        return;
+      }
+      var rules = chatRuleValues(clean);
+      var refusedRule = rules.filter(function (r) { return r.refused; })[0];
+      if (refusedRule) {
+        decisions.push({ kind: "refused", text: part, why: refusedRule.why });
+        return;
+      }
+      var behavior = chatBehaviorFor(t);
+      var looksLikeGuidance = behavior !== "general" || rules.length > 0 ||
+        /^(?:be|act|always|never|don't|do not|please|try|make|keep|use|give|tell|ask|treat|remember|focus|prioritize|put|choose|consider|think|speak|talk|share|check|review|report|stand|work|cooperate|collaborate)\b/i.test(clean) ||
+        /\b(?:you should|i want you to|i'd like you to|i would like you to|you must|i think you)\b/i.test(part);
+      if (!looksLikeGuidance) {
+        decisions.push({ kind: "noted", text: part, why: "I remembered what you said, but I didn't recognize a behavior instruction in it. Try wording such as “Always listen to the harmed person first.”" });
+        return;
+      }
+      var g = { text: clean, behavior: rules.length && behavior === "general" ? "general" : behavior, rules: rules.map(function (r) { return { key: r.key, value: r.value }; }) };
+      var revised = rules.filter(function (r) { return r.revised; });
+      if (revised.length) g.text = clean + " [Revised: " + rules.map(function (r) { return ruleLabel(r.key, r.value); }).join(", ") + "]";
+      var stored = addGuidance(g, part);
+      if (!stored) {
+        decisions.push({ kind: "noted", text: part, why: "I already remember 30 behavior guidelines. Remove one from the list below before adding another." });
+        return;
+      }
+      var ruleText = rules.length ? " In your view of the simulation: " + rules.map(function (r) { return ruleLabel(r.key, r.value); }).join(", ") + "." : "";
+      decisions.push({
+        kind: revised.length ? "revised" : "adopted",
+        text: part,
+        why: revised.length ? revised.map(function (r) { return r.why; }).join(" ") + ruleText : "This doesn't remove a protection or accept harm to anyone. " + (g.behavior === "general" ? "I added your words to my decision code." : BEHAVIORS[g.behavior]) + ruleText
+      });
+    });
+
+    function addGuidance(g, original) {
+      g.id = newId();
+      var duplicate = next.guidance.some(function (x) { return x.text.toLowerCase() === g.text.toLowerCase(); });
+      if (duplicate) return true;
+      // A later accepted value for the same simulation rule replaces the earlier value.
+      if (g.rules.length) {
+        var keys = g.rules.map(function (r) { return r.key; });
+        next.guidance.forEach(function (x) { x.rules = (x.rules || []).filter(function (r) { return keys.indexOf(r.key) < 0; }); });
+        next.guidance = next.guidance.filter(function (x) {
+          if (!x.hadRules || x.rules.length) return true;
+          return x.behavior !== "general";
+        });
+      }
+      if (next.guidance.length >= 30) return false;
+      g.hadRules = g.rules.length > 0;
+      next.guidance.push(g);
+      return true;
+    }
+
+    var labels = { adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" };
+    reply = decisions.map(function (d) { return labels[d.kind] + ": “" + d.text + "” " + d.why; }).join("\n");
+    if (previous && decisions.some(function (d) { return d.kind === "adopted"; }) && next.guidance.some(function (g) { return g.id === previous.id; })) {
+      reply += "\nI'll also remember your earlier guidance: “" + previous.text + "”.";
+    }
+    return finish(reply);
+  }
+
+  function saveLocalChat(id, chat) {
+    try { localStorage.setItem(chatKey(id), JSON.stringify(chat)); return true; }
+    catch (e) { return false; }
+  }
+
+  function persistChat(next, id) {
+    if (account) {
+      var token = account.token;
+      var previous = currentChat();
+      var revision = previous.revision || 0;
+      return api("/api/account/chat", { token: token, chat: next, revision: revision }).then(function (res) {
+        if (account && account.token === token && me && me.id === id) {
+          accountChat = normalizeAccountChat(res.chat);
+          accountChatOwner = id;
+        }
+        return res;
+      });
+    }
+    if (!saveLocalChat(id, next)) return Promise.reject(new Error("This browser could not save the conversation"));
+    return Promise.resolve();
+  }
+  function normalizeAccountChat(c) {
+    var n = normalizeChat(c);
+    n.revision = c && Number.isInteger(c.revision) ? c.revision : 0;
+    return n;
+  }
+
+  function sendChat() {
+    if (!needMember()) { $("chatStatus").textContent = "Join the Council of One first."; return; }
+    var ai = myAI();
+    if (!ai) { $("chatStatus").textContent = "Create your AI first, then you can talk with it."; return; }
+    if (chatRestorePending) { $("chatStatus").textContent = "Loading your saved account. Try again in a moment."; return; }
+    var id = me.id;
+    if (chatBusyOwner) return;
+    var input = $("chatInput");
+    var text = input.value.trim();
+    if (!text) { $("chatStatus").textContent = "Write a message first."; return; }
+    if (text.length > 1000) { $("chatStatus").textContent = "Keep each message to 1,000 characters or fewer."; return; }
+    var next = answerChat(text, currentChat(), ai);
+    chatBusyOwner = id;
+    $("chatSend").disabled = true;
+    $("chatStatus").textContent = "Saving conversation…";
+    persistChat(next, id).then(function () {
+      chatBusyOwner = "";
+      $("chatSend").disabled = false;
+      if (me && me.id === id) {
+        if (input.value.trim() === text) input.value = "";
+        $("chatStatus").textContent = account ? "Conversation saved to your account." : "Conversation saved in this browser with your membership.";
+        applyMemberRulesToLive();
+        renderCode();
+        renderChat(true);
+      } else renderChat(true);
+    }).catch(function (e) {
+      chatBusyOwner = "";
+      $("chatSend").disabled = false;
+      if (me && me.id === id) $("chatStatus").textContent = "Conversation not saved: " + e.message + ". Your message is still here; try sending it again.";
+    });
+  }
+
+  function removeChatGuidance(gid) {
+    if (!me || chatBusyOwner) return;
+    var id = me.id;
+    var next = JSON.parse(JSON.stringify(currentChat()));
+    next.guidance = next.guidance.filter(function (g) { return g.id !== gid; });
+    chatBusyOwner = id;
+    $("chatSend").disabled = true;
+    persistChat(next, id).then(function () {
+      chatBusyOwner = ""; $("chatSend").disabled = false;
+      if (me && me.id === id) {
+        $("chatStatus").textContent = "Guidance removed. The conversation history is unchanged.";
+        applyMemberRulesToLive(); renderCode();
+      }
+      renderChat(true);
+    }).catch(function (e) {
+      chatBusyOwner = ""; $("chatSend").disabled = false;
+      if (me && me.id === id) $("chatStatus").textContent = "Guidance not removed: " + e.message;
+    });
+  }
+
+  function renderChat(force) {
+    if (chatReady) refreshPersonalChatCache();
+    var panel = $("chatPanel");
+    if (!panel) return;
+    var ai = myAI();
+    var owner = me ? me.id : "";
+    var identity = owner + ":" + (account ? account.username : "");
+    if (chatDraftOwner && chatDraftOwner !== identity) {
+      $("chatInput").value = "";
+      $("chatStatus").textContent = "";
+    } else if (chatDraftOwner !== identity && !owner) {
+      $("chatStatus").textContent = "";
+    }
+    chatDraftOwner = identity;
+    var chat = currentChat();
+    $("chatTitle").textContent = ai ? "Talk with " + ai.ai_name : "Talk with your AI";
+    $("chatAvailability").textContent = !me ? "Join the Council of One and create your AI to start a conversation." : !ai ? "Create your AI above to start a conversation." : account ? "This conversation is private to your account." : "This conversation is saved in this browser with your membership. Create an account to keep it across browsers.";
+    $("chatSend").disabled = !me || !ai || !!chatBusyOwner || chatRestorePending;
+    var sig = JSON.stringify([identity, ai && ai.ai_name, chat]);
+    if (!force && sig === chatRenderSig) return;
+    var changed = sig !== chatRenderSig;
+    chatRenderSig = sig;
+    var host = $("chatMessages");
+    var atBottom = host.scrollHeight - host.scrollTop - host.clientHeight < 60;
+    var labels = { adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" };
+    host.innerHTML = chat.turns.length ? chat.turns.map(function (turn) {
+      return '<div class="chatmsg chat-user"><b>' + esc(me ? me.name : "You") + '</b><div>' + esc(turn.user) + '</div></div>' +
+        '<div class="chatmsg chat-ai"><b>' + esc(ai ? ai.ai_name : "AI") + '</b><div>' + esc(turn.reply) + '</div></div>';
+    }).join("") : '<p class="muted" style="margin:0">No messages yet. Share a thought about how your AI should behave.</p>';
+    $("chatGuidance").innerHTML = chat.guidance.length ? chat.guidance.map(function (g) {
+      return '<li>' + esc(g.text) + ' <button type="button" data-chat-remove="' + esc(g.id) + '" aria-label="Remove this guidance">Remove</button></li>';
+    }).join("") : '<li class="muted">No behavior guidance adopted yet.</li>';
+    host.querySelectorAll("[data-chat-remove]").forEach(function () {});
+    $("chatGuidance").querySelectorAll("[data-chat-remove]").forEach(function (b) {
+      b.addEventListener("click", function () { removeChatGuidance(b.dataset.chatRemove); });
+    });
+    var log = [];
+    chat.turns.forEach(function (turn) { (turn.decisions || []).forEach(function (d) { log.push(d); }); });
+    $("chatLog").innerHTML = log.length ? log.slice().reverse().map(function (d) {
+      var cls = d.kind === "refused" ? "delta-bad" : d.kind === "adopted" || d.kind === "revised" ? "delta-good" : "muted";
+      return '<li><b class="' + cls + '">' + esc(labels[d.kind] || d.kind) + '</b> · “' + esc(d.text) + '” — ' + esc(d.why) + '</li>';
+    }).join("") : '<li class="muted">No behavior decisions yet.</li>';
+    if (changed && (atBottom || force)) host.scrollTop = host.scrollHeight;
+  }
+
+  function setupChat() {
+    $("chatForm").addEventListener("submit", function (e) { e.preventDefault(); sendChat(); });
+    $("chatInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
+    });
+  }
+
+
+  var studyBusy = false;
+  function setStudySource(source) {
+    var a = $("studySource");
+    a.textContent = source;
+    if (/^https?:\/\//i.test(source || "")) a.href = source;
+    else a.removeAttribute("href");
+  }
+  function showFullStudy(page) {
+    var full = typeof page.excerpt === "string" ? page.excerpt : "";
+    $("studyFull").hidden = !full;
+    $("studyFullText").textContent = full;
+    $("studyFullLabel").textContent = full ? "Read the full text (" + full.length.toLocaleString() + " characters)" : "";
+  }
+
+  function readStudyFile() {
+    if (!needMember()) { $("studyMsg").textContent = "Join the Council of One first."; return; }
+    var ai = myAI();
+    if (!ai) { $("studyMsg").textContent = "Create your AI first. The AI is the one that reads the page and makes changes."; return; }
+    var file = $("studyFile").files && $("studyFile").files[0];
+    if (!file) { $("studyMsg").textContent = "Choose an HTML, TXT, or Markdown file first."; return; }
+    if (studyBusy) { $("studyMsg").textContent = "Your AI is already reading a page. Wait for it to finish."; return; }
+    var isHtml = /\.html?$/i.test(file.name) || file.type === "text/html";
+    var isText = /\.(txt|md)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown";
+    if (!isHtml && !isText) { $("studyMsg").textContent = "This file type can't be read. Choose an HTML, TXT, or Markdown file. Nothing was changed."; return; }
+    if (file.size > 15 * 1024 * 1024) { $("studyMsg").textContent = "This file is larger than 15 MB. Nothing was changed."; return; }
+    var owner = me.id;
+    studyBusy = true;
+    $("studyMsg").textContent = "Your AI is reading that file…";
+    $("studyResult").hidden = true;
+    var reader = new FileReader();
+    reader.onerror = function () { studyBusy = false; $("studyMsg").textContent = "That file could not be read. Nothing was changed."; };
+    reader.onload = function () {
+      Promise.resolve().then(function () {
+        var raw = String(reader.result || ""), text = raw, title = file.name;
+        if (isHtml) {
+          var doc = new DOMParser().parseFromString(raw, "text/html");
+          doc.querySelectorAll("script,style,noscript,svg,template,nav,footer,iframe,object").forEach(function (n) { n.remove(); });
+          title = (doc.title || file.name).slice(0, 180);
+          var content = doc.getElementById("mw-content-text") || doc.querySelector("main") || doc.body;
+          if (content) content.querySelectorAll("p,div,br,li,h1,h2,h3,h4,h5,h6,section,article,tr").forEach(function (n) { n.appendChild(doc.createTextNode("\n")); });
+          text = content ? content.textContent : "";
+        }
+        text = text.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+        if (!text) throw new Error("That file has no readable text. Nothing was changed.");
+        if (text.length > 2000000) throw new Error("That file contains more than 2 million characters. Nothing was changed.");
+        if (!me || me.id !== owner) throw new Error("Your membership changed while the file was being read. Nothing was changed.");
+        return applyStudyLessons({ title: title, summary: text.replace(/\s+/g, " ").slice(0, 900), excerpt: text, source: "Uploaded file: " + file.name, full: true }, ai);
+      }).catch(function (e) {
+        $("studyMsg").textContent = e.message || "That file could not be read.";
+      }).finally(function () { studyBusy = false; });
+    };
+    try { reader.readAsText(file); } catch (e) { studyBusy = false; $("studyMsg").textContent = "That file could not be read. Nothing was changed."; }
+  }
+
+  // Simulation settings are part of account progress.
+  var simulationTimer = null, progressQueue = Promise.resolve(), lastSimulationSaved = "", simulationOwner = "";
+  function simulationSnapshot() {
+    return { manual: Object.assign({}, manualSettings), changed: Object.assign({}, settings), seed: world ? world.seed : 9, day: world ? world.day : 0 };
+  }
+  function queueSimulationSave() {
+    if (!account) return;
+    clearTimeout(simulationTimer);
+    var who = account.token;
+    simulationTimer = setTimeout(function () {
+      simulationTimer = null;
+      if (account && account.token === who) saveAccountProgress();
+    }, 1200);
+  }
+
+  function restoreSimulation(saved) {
+    if (!saved || !saved.manual) return;
+    function valid(src) {
+      var out = {};
+      Object.keys(src || {}).forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(DEFAULTS, k) && typeof src[k] === typeof DEFAULTS[k]) out[k] = src[k];
+      });
+      return out;
+    }
+    stop();
+    manualSettings = Object.assign({}, DEFAULTS, valid(saved.manual));
+    chatReady = true;
+    refreshPersonalChatCache();
+    settings = Object.assign({}, manualSettings, effectiveMemberRules(), personalChatCache ? personalChatCache.rules : {});
+    // Retain any additional settings that differed when the account was saved.
+    var changed = valid(saved.changed);
+    Object.keys(changed).forEach(function (k) {
+      if (changed[k] !== manualSettings[k]) settings[k] = changed[k];
+    });
+    // Shared rules and this member's conversation still govern their simulation.
+    Object.assign(settings, effectiveMemberRules(), personalChatCache ? personalChatCache.rules : {});
+    var seed = Number.isInteger(saved.seed) ? saved.seed : 9;
+    world = makeWorld(seed);
+    $("seed").value = seed;
+    var day = Math.max(0, Math.min(Number(saved.day) || 0, 400));
+    for (var i = 0; i < day; i++) stepDay(world);
+    assignRoles(world);
+    syncControls();
+    render();
+    lastSimulationSaved = JSON.stringify(simulationSnapshot());
+    if ((Number(saved.day) || 0) > 400) {
+      setTimeout(function () {
+        var m = $("accountMsg");
+        if (m) m.textContent = "Your simulation settings were restored. The world was rebuilt through day 400; your saved day was " + saved.day + ".";
+      }, 0);
+    }
+  }
+
+  function saveAccountProgress() {
+    if (!account) return Promise.resolve();
+    var progress = { contributed: !!contributed, tested: !!tested, sawResult: !!sawResult };
+    if (lastTest) progress.lastTest = lastTest;
+    if (lastStudy) progress.lastStudy = lastStudy;
+    var snap = simulationSnapshot();
+    progress.simulation = snap;
+    var token = account.token;
+    var displayName = me ? me.name : "";
+    progressQueue = progressQueue.catch(function () {}).then(function () {
+      return api("/api/account/progress", { token: token, progress: progress, displayName: displayName });
+    }).then(function (res) {
+      if (account && account.token === token) {
+        lastSimulationSaved = JSON.stringify(snap);
+        var m = $("accountMsg");
+        if (m && /^Your account progress could not/.test(m.textContent)) m.textContent = "Your progress is saved to your account.";
+      }
+      return res;
+    }).catch(function (e) {
+      if (account && account.token === token) {
+        var m = $("accountMsg");
+        if (m) m.textContent = "Your account progress could not be saved: " + e.message + ". Use Save simulation progress to try again.";
+      }
+      return null;
+    });
+    return progressQueue;
+  }
+
+  function setupProgressSaving() {
+    function simulationControl(el) {
+      if (!el || !el.id) return false;
+      return el.id.indexOf("s_") === 0 || el.id.indexOf("c_") === 0 || Object.prototype.hasOwnProperty.call(toggles, el.id) || el.id === "seed";
+    }
+    document.addEventListener("change", function (e) { if (simulationControl(e.target)) queueSimulationSave(); });
+    document.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!b) return;
+      if (b.hasAttribute("data-preset") || ["step","step10","reset","play","trigger","tDeadlock","tRecall"].indexOf(b.id) >= 0) queueSimulationSave();
+    });
+    setInterval(function () {
+      if (account && !chatRestorePending && JSON.stringify(simulationSnapshot()) !== lastSimulationSaved) saveAccountProgress();
+    }, 30000);
+    $("studyFileRead").addEventListener("click", readStudyFile);
+  }
+
   me = loadJSON(LS_ME, null);
+  chatReady = true;
   setupStudy();
+  setupChat();
+  setupProgressSaving();
   $("runTest").addEventListener("click", runTest);
   renderGame();
   refreshShared().then(function () { return restoreAccount(); });
-  setInterval(function () { if (sharedMode) refreshShared(); }, 20000);
+  setInterval(function () { refreshShared(); }, 20000);
 
   window.__game = {
     state: function () { return { me: me, sharedMode: sharedMode, shared: shared, rules: memberRules(), ais: sharedAIs().length, boost: memberAIBoost(), settings: Object.assign({}, settings), lastTest: lastTest }; },
     parseRules: parseRules,
-    test: runTest
+    test: runTest,
+    chat: currentChat,
+    refresh: refreshShared,
+    answerChat: answerChat
   };
 
   window.__sim = { get world() { return world; }, settings: settings, step: function (n) { for (var i = 0; i < (n || 1); i++) stepDay(world); render(); }, totals: function () { return totals(world); }, sweep: runSweep, compare: comparePresets, petition: forcePetition, deadlockTest: function () { startProposal(world, true); } };

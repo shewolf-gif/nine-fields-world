@@ -22,10 +22,10 @@ function send(res, code, obj) {
   res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(obj));
 }
-function readBody(req) {
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on("data", (c) => { size += c.length; if (size > 20000) { reject(new Error("too large")); req.destroy(); } else chunks.push(c); });
+    req.on("data", (c) => { size += c.length; if (size > (limit || 20000)) { reject(new Error("too large")); req.destroy(); } else chunks.push(c); });
     req.on("end", () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (e) { reject(e); } });
     req.on("error", reject);
   });
@@ -135,12 +135,17 @@ function requestOnce(u, options) {
       let size = 0;
       res.on("data", (c) => {
         size += c.length;
-        if (size > maxBytes) { req.destroy(); reject(Object.assign(new Error("That page is too large to summarize."), { status: 413 })); }
+        if (size > maxBytes) { req.destroy(); reject(Object.assign(new Error("That page is larger than the reader's safe limit of " + Math.round(maxBytes / 1000000) + " MB. Try a specific article or upload a smaller page. Nothing was changed."), { status: 413 })); }
         else chunks.push(c);
       });
       res.on("end", () => resolve({ status: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
       res.on("error", reject);
     });
+    const deadline = o.totalMs ? setTimeout(() => {
+      reject(Object.assign(new Error("That page took too long to download. Nothing was changed."), { status: 504 }));
+      req.destroy();
+    }, o.totalMs) : null;
+    if (deadline) req.on("close", () => clearTimeout(deadline));
     req.on("timeout", () => { req.destroy(); reject(Object.assign(new Error("That page took too long to answer."), { status: 504 })); });
     req.on("error", reject);
     req.end(o.body || undefined);
@@ -153,26 +158,118 @@ function decodeEntities(s) {
   });
 }
 
-function summarizeHtml(html, url) {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const descMatch = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) || html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
-  let text = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<[^>]+>/g, " ");
-  text = decodeEntities(text).replace(/\s+/g, " ").trim();
-  const title = titleMatch ? decodeEntities(titleMatch[1]).replace(/\s+/g, " ").trim().slice(0, 180) : "";
-  const desc = descMatch ? decodeEntities(descMatch[1]).replace(/\s+/g, " ").trim().slice(0, 300) : "";
-  let summary = "";
-  if (title) summary += title + ". ";
-  if (desc && desc !== title) summary += desc + " ";
-  summary += text.slice(0, 700);
-  summary = summary.replace(/\s+/g, " ").trim().slice(0, 900);
-  if (!summary) summary = "The page was read, but it had no readable text.";
-  return { title, summary, excerpt: text.slice(0, 6000), source: url };
+const PAGE_MAX_BYTES = 15 * 1024 * 1024;
+const TEXT_MAX_CHARS = 2000000;
+
+function stripBlocks(html, tag) {
+  // ASCII case folding keeps indexes identical to the original string.
+  const fold = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+  let out = [], pos = 0;
+  const open = "<" + tag, close = "</" + tag;
+  while (pos < html.length) {
+    const i = fold.indexOf(open, pos);
+    if (i < 0) { out.push(html.slice(pos)); break; }
+    const next = fold[i + open.length] || "";
+    if (next && !/[\s/>]/.test(next)) { out.push(html.slice(pos, i + open.length)); pos = i + open.length; continue; }
+    out.push(html.slice(pos, i), " ");
+    const end = fold.indexOf(close, i + open.length);
+    if (end < 0) break;
+    const gt = fold.indexOf(">", end + close.length);
+    if (gt < 0) break;
+    pos = gt + 1;
+  }
+  return out.join("");
 }
 
+function textPage(text, title, url, extra) {
+  const cleanText = String(text || "").replace(/\r/g, "").replace(/[ \t\f\v]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (cleanText.length > TEXT_MAX_CHARS) throw Object.assign(new Error("This page contains more than 2 million characters of readable text, which is above the reader's safe limit. Try a specific article or section. Nothing was changed."), { status: 413 });
+  const flat = cleanText.replace(/\s+/g, " ").trim();
+  const t = String(title || "").slice(0, 180);
+  let summary = ((t ? t + ". " : "") + flat.slice(0, 700)).replace(/\s+/g, " ").trim().slice(0, 900);
+  if (!summary) summary = "The page was read, but it had no readable text.";
+  return Object.assign({ title: t, summary, excerpt: cleanText, source: url, full: true, characters: cleanText.length }, extra || {});
+}
+
+function wikipediaArticle(u) {
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (u.port || !/^[a-z][a-z0-9-]*(?:\.m)?\.wikipedia\.org$/.test(host)) return null;
+  const lang = host.split(".")[0];
+  if (lang === "www" || lang === "m") return null;
+  let title = "";
+  try {
+    if (u.pathname.startsWith("/wiki/")) title = decodeURIComponent(u.pathname.slice(6));
+    else if (u.pathname === "/w/index.php" && u.searchParams.get("title")) {
+      if (u.searchParams.has("oldid") || u.searchParams.has("diff")) return null;
+      title = u.searchParams.get("title");
+    }
+  } catch { return null; }
+  if (!title) return null;
+  return { apiHost: lang + ".wikipedia.org", title: title.replace(/_/g, " ") };
+}
+
+async function readWikipedia(u, article) {
+  const api = new URL("https://" + article.apiHost + "/w/api.php");
+  api.search = new URLSearchParams({
+    action: "query", prop: "extracts", explaintext: "1", exsectionformat: "plain",
+    redirects: "1", format: "json", formatversion: "2", titles: article.title
+  }).toString();
+  try {
+    await assertPublicUrl(api.toString());
+    const res = await requestOnce(api, {
+      maxBytes: PAGE_MAX_BYTES, totalMs: 25000,
+      headers: { Accept: "application/json", "User-Agent": "NineFieldsStudyReader/1.0 (https://nine-fields-world.onrender.com)" }
+    });
+    if (res.status === 200) {
+      const j = JSON.parse(res.body);
+      const pages = j && j.query && Array.isArray(j.query.pages) ? j.query.pages : [];
+      const p = pages[0];
+      if (p && (p.missing || p.invalid)) throw Object.assign(new Error("Wikipedia does not have that article. Check the link. Nothing was changed."), { status: 404, final: true });
+      if (p && typeof p.extract === "string" && p.extract.trim()) {
+        try { return textPage(p.extract, p.title, u.toString(), { reader: "Wikipedia public API" }); }
+        catch (e) { if (e.status === 413) e.final = true; throw e; }
+      }
+    }
+  } catch (e) {
+    if (e.final) throw e;
+    // Fall back to the full public HTML page, using the same public-address checks.
+  }
+  return null;
+}
+
+function summarizeHtml(html, url, options) {
+  const o = options || {};
+  if (o.plain) return textPage(html, "", url);
+  const head = html.slice(0, 200000);
+  const titleMatch = head.match(/<title\b[^>]{0,1000}>([\s\S]{0,2000}?)<\/title>/i);
+  let content = html;
+  for (const tag of ["head", "script", "style", "noscript", "svg", "template"]) content = stripBlocks(content, tag);
+  if (o.full) {
+    const wiki = /<div\b[^>]{0,1000}\bid=["']mw-content-text["'][^>]{0,1000}>/i.exec(content);
+    if (wiki) {
+      content = content.slice(wiki.index + wiki[0].length);
+      const footer = content.search(/<footer\b/i);
+      if (footer > 0) content = content.slice(0, footer);
+    } else {
+      const mainStart = content.search(/<main\b/i);
+      const mainEnd = content.toLowerCase().lastIndexOf("</main>");
+      if (mainStart >= 0 && mainEnd > mainStart) {
+        const candidate = content.slice(mainStart, mainEnd);
+        if (candidate.length > 200) content = candidate;
+      } else {
+        for (const tag of ["nav", "footer"]) content = stripBlocks(content, tag);
+      }
+    }
+  }
+  content = content.replace(/<\/?(?:p|div|br|li|h[1-6]|section|article|tr|ul|ol|blockquote|dd|dt)\b[^<>]{0,1000}>/gi, "\n").replace(/<[^<>]+>/g, " ");
+  const text = decodeEntities(content);
+  const title = titleMatch ? decodeEntities(titleMatch[1]).replace(/\s+/g, " ").trim().slice(0, 180) : "";
+  if (o.full) return textPage(text, title, url);
+  const flat = text.replace(/\s+/g, " ").trim();
+  let summary = ((title ? title + ". " : "") + flat.slice(0, 700)).replace(/\s+/g, " ").trim().slice(0, 900);
+  if (!summary) summary = "The page was read, but it had no readable text.";
+  return { title, summary, excerpt: flat.slice(0, 6000), source: url };
+}
 
 // X (x.com / twitter.com) pages only serve a "JavaScript is not available" notice to a plain fetch.
 // For an X address the member names, read the post or profile from fixed public reader endpoints
@@ -467,7 +564,12 @@ async function readPublicPage(start) {
   if (isXHost(current.hostname)) return readXPage(current, started);
   if (isVideoUrl(current)) return readVideo(current, started);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await requestOnce(current);
+    const article = wikipediaArticle(current);
+    if (article) {
+      const wiki = await readWikipedia(current, article);
+      if (wiki) { wiki.requested = started; return wiki; }
+    }
+    const res = await requestOnce(current, { maxBytes: PAGE_MAX_BYTES, totalMs: 30000 });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.location;
       if (!loc) throw Object.assign(new Error("That page redirected without a destination."), { status: 400 });
@@ -481,7 +583,7 @@ async function readPublicPage(start) {
     const type = String(res.headers["content-type"] || "");
     if (/^(video|audio)\//i.test(type)) throw Object.assign(new Error("This link points straight to a video or audio file. The AI does not download videos, and a video file has no readable title, description, or captions. Give your AI a public video page, such as a YouTube link, or a page with text. Nothing was changed."), { status: 400 });
     if (type && !/text\/html|text\/plain|application\/xhtml/i.test(type)) throw Object.assign(new Error("That address is not a readable public page."), { status: 400 });
-    const out = summarizeHtml(res.body, current.toString());
+    const out = summarizeHtml(res.body, current.toString(), { full: true, plain: /^text\/plain/i.test(type) });
     out.requested = started;
     return out;
   }
@@ -529,11 +631,58 @@ async function accountForToken(token) {
   const r = await pool.query("select a.id, a.username, a.member_id, a.display_name, a.progress from account_sessions s join accounts a on a.id = s.account_id where s.token_hash = $1 and s.expires_at > now()", [tokenHash(token)]);
   return r.rows[0] || null;
 }
+function cleanChat(c) {
+  if (!c || typeof c !== "object" || Array.isArray(c)) return { turns: [], guidance: [], revision: 0 };
+  const kinds = ["adopted", "revised", "refused", "noted"];
+  const behaviors = ["listen", "kindness", "privacy", "explain", "fair", "early", "protect", "transparent", "general"];
+  const turns = (Array.isArray(c.turns) ? c.turns : []).filter((t) => t && typeof t === "object").slice(-40).map((t) => ({
+    id: clean(t.id, 80), user: clean(t.user, 1000), reply: clean(t.reply, 12000), at: clean(t.at, 40),
+    decisions: (Array.isArray(t.decisions) ? t.decisions : []).filter((d) => d && typeof d === "object").slice(0, 8).map((d) => ({
+      kind: kinds.includes(d.kind) ? d.kind : "noted", text: clean(d.text, 1000), why: clean(d.why, 1200)
+    }))
+  }));
+  const ranges = {
+    rotationLen: [5,120], deadlockLimit:[1,30], appealWindow:[3,10], recallWindow:[5,20],
+    recallThreshold:[0.05,0.20], agree:[9,9]
+  };
+  const guidance = (Array.isArray(c.guidance) ? c.guidance : []).filter((g) => g && typeof g === "object").slice(0,30).map((g) => ({
+    id: clean(g.id,80), text: clean(g.text,1500), behavior: behaviors.includes(g.behavior) ? g.behavior : "general",
+    hadRules: !!g.hadRules,
+    rules: (Array.isArray(g.rules) ? g.rules : []).filter((r) => {
+      if (!r || !RULE_KEYS.includes(r.key)) return false;
+      if (ranges[r.key]) return typeof r.value === "number" && Number.isFinite(r.value) && r.value >= ranges[r.key][0] && r.value <= ranges[r.key][1];
+      if (r.key === "deadlockRule") return ["councilone","pause"].includes(r.value);
+      return r.value === true;
+    }).slice(0,8).map((r) => ({key:r.key,value:r.value}))
+  }));
+  return { turns, guidance, revision: Number.isInteger(c.revision) && c.revision >= 0 ? c.revision : 0 };
+}
+
+function cleanSimulation(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  const out = { manual: {}, changed: {}, seed: Number.isInteger(s.seed) ? s.seed : 9, day: Number.isInteger(s.day) ? Math.max(0, Math.min(s.day, 1000000)) : 0 };
+  const numeric = ["participation","alignment","minority","skill","error","blind","rate","s23","sAI","s456","s78","rotationLen","agree","proposalEvery","deadlockLimit","dissent","recallThreshold","recallWindow","appealWindow","vetoStrength","exitStrength","floorStrength"];
+  const bools = ["journals","ai","separation","auto","recall","appeal","veto","exit","floor"];
+  const choices = { deadlockRule:["councilone","statusquo","pause"], appoint:["lot","councils","volunteer"], appealOrder:["veto-first","exit-first","floor-first"] };
+  for (const group of ["manual","changed"]) {
+    const src = s[group] && typeof s[group] === "object" ? s[group] : {};
+    for (const k of Object.keys(src)) {
+      const v = src[k];
+      if (numeric.includes(k) && typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 10000) out[group][k] = v;
+      else if (bools.includes(k) && typeof v === "boolean") out[group][k] = v;
+      else if (Object.prototype.hasOwnProperty.call(choices,k) && choices[k].includes(v)) out[group][k] = v;
+    }
+  }
+  return out;
+}
+
 function cleanProgress(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return {};
   const out = {};
   for (const k of ["contributed", "tested", "sawResult"]) if (typeof p[k] === "boolean") out[k] = p[k];
   if (p.lastTest && typeof p.lastTest === "object") { const s = JSON.stringify(p.lastTest); if (s.length <= 6000) out.lastTest = JSON.parse(s); }
+  const simulation = cleanSimulation(p.simulation);
+  if (simulation) out.simulation = simulation;
   if (p.lastStudy && typeof p.lastStudy === "object") {
     const s = p.lastStudy;
     out.lastStudy = { url: clean(s.url, 2000), title: clean(s.title, 300), summary: clean(s.summary, 1500), message: clean(s.message, 600), actions: Array.isArray(s.actions) ? s.actions.slice(0, 12).map((a) => clean(a, 600)) : [], at: clean(s.at, 40) };
@@ -560,7 +709,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && path === "/api/state") return send(res, 200, await state());
     if (req.method !== "POST") return send(res, 404, { error: "not found" });
     if (limited(req)) return send(res, 429, { error: "Too many changes in a minute. Try again shortly." });
-    const b = await readBody(req);
+    const b = await readBody(req, path === "/api/account/chat" ? 1000000 : 20000);
 
 
     if (path === "/api/account/signup" || path === "/api/account/login" || path === "/api/account/me" || path === "/api/account/progress" || path === "/api/account/logout") {
@@ -608,7 +757,7 @@ const server = http.createServer(async (req, res) => {
         const incoming = cleanProgress(b.progress);
         const merged = Object.assign({}, a.progress || {}, incoming);
         const displayName = clean(b.displayName, 40);
-        await pool.query("update accounts set progress = $1::jsonb, display_name = coalesce(nullif($2, ''), display_name), updated_at = now() where id = $3", [JSON.stringify(merged), displayName, a.id]);
+        await pool.query("update accounts set progress = coalesce(progress, '{}'::jsonb)::jsonb || $1::jsonb, display_name = coalesce(nullif($2, ''), display_name), updated_at = now() where id = $3", [JSON.stringify(incoming), displayName, a.id]);
         if (displayName) {
           await pool.query("update members set name = $1 where id = $2", [displayName, a.member_id]);
           a.display_name = displayName;
@@ -619,6 +768,46 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, Object.assign({ state: await state() }, await accountView(a)));
     }
 
+    if (path === "/api/account/chat") {
+      try { await ensureAccounts(); } catch (e) { return send(res, 500, { error: "Accounts are not available right now." }); }
+      const a = await accountForToken(b.token);
+      if (!a) return send(res, 401, { error: "Your login has ended. Log in again to load your saved progress." });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const row = await client.query("select progress from accounts where id = $1 for update", [a.id]);
+        const progress = (row.rows[0] && row.rows[0].progress) || {};
+        const current = cleanChat(progress.chat);
+        let next;
+        if (b.importLocal === true) {
+          const imported = cleanChat(b.chat);
+          next = cleanChat({
+            turns: current.turns.concat(imported.turns.filter((t) => !current.turns.some((x) => x.id === t.id))),
+            guidance: current.guidance.concat(imported.guidance.filter((g) => !current.guidance.some((x) => x.id === g.id))),
+            revision: current.revision + 1
+          });
+        } else {
+          if (b.revision !== current.revision) {
+            await client.query("ROLLBACK");
+            return send(res, 409, { error: "This conversation changed in another window. Reload the page to get the latest conversation", conflict: true });
+          }
+          if (!b.chat || typeof b.chat !== "object" || !Array.isArray(b.chat.turns) || !Array.isArray(b.chat.guidance)) {
+            await client.query("ROLLBACK");
+            return send(res, 400, { error: "The conversation could not be read." });
+          }
+          next = cleanChat(Object.assign({}, b.chat, { revision: current.revision + 1 }));
+        }
+        await client.query("update accounts set progress = jsonb_set(coalesce(progress, '{}'::jsonb)::jsonb, '{chat}', $1::jsonb, true), updated_at = now() where id = $2", [JSON.stringify(next), a.id]);
+        await client.query("COMMIT");
+        return send(res, 200, { ok: true, chat: next });
+      } catch (e) {
+        try { await client.query("ROLLBACK"); } catch (_) {}
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+
     if (path === "/api/study") {
       const url = clean(b.url, 2000);
       if (!url) return send(res, 400, { error: "Enter a public web address." });
@@ -626,7 +815,7 @@ const server = http.createServer(async (req, res) => {
         const page = await readPublicPage(url);
         return send(res, 200, page);
       } catch (e) {
-        return send(res, e.status || 400, { error: e.message || "That page could not be read." });
+        return send(res, Number.isInteger(e.status) && e.status >= 400 && e.status <= 599 ? e.status : 400, { error: e.code ? "That page could not be downloaded. Check the address or try again. Nothing was changed." : (e.message || "That page could not be read.") });
       }
     }
 
