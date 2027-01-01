@@ -326,6 +326,17 @@
     .gf-two.gf-ai-grid, .gf-two.gf-ai-grid.has-ai { grid-template-columns: minmax(0, 1fr); }
     #chatMessages { max-height: 420px; }
   }
+  #transcriptBox { margin: 16px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #transcriptBox h3 { margin-top: 0; }
+  #dayCommentPanel { border-color: #8b7444; overflow-wrap: anywhere; }
+  #dayCommentPanel h2 { font-size: 19px; }
+  #dayCommentBody p { line-height: 1.55; }
+  .day-comment-mission { color: #f0cc7b; font-weight: 650; }
+  #collectiveMessages { min-height: 140px; max-height: 560px; overflow-y: auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
+  #collectiveInput { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 10px; resize: vertical; }
+  .collective-suggestions { margin-bottom: 14px; }
+  #collectivePanel { overflow-wrap: anywhere; }
+  .gf-collective-invite { margin-bottom: 12px; align-items: center; }
 </style>
 </head>
 <body>
@@ -375,10 +386,25 @@
       </div>
       <div class="joinrow" style="margin-top:6px">
         <label for="studyFile">Or upload a full saved page or text file</label>
-        <input type="file" id="studyFile" accept=".html,.htm,.txt,.md,text/html,text/plain,text/markdown">
+        <input type="file" id="studyFile" accept=".html,.htm,.txt,.md,.vtt,.srt,text/html,text/plain,text/markdown,text/vtt,application/x-subrip">
         <button id="studyFileRead">Ask my AI to read this file and apply what it learns</button>
       </div>
       <p class="muted" style="margin:4px 0 0">HTML, TXT, or Markdown, up to 15 MB. The file is read in your browser; only the resulting instruction changes are shared.</p>
+      <div id="transcriptBox">
+        <h3>Upload a video transcript</h3>
+        <p class="muted" style="margin:0 0 6px">Use a TXT transcript or VTT or SRT captions so your AI can learn from what was said, even when the video doesn't provide captions. The AI removes subtitle numbers and timestamps and reads the spoken text. Only explicit rules change the game, and every rule is reviewed under zero harm.</p>
+        <div class="joinrow">
+          <label for="transcriptFile">Video transcript</label>
+          <input type="file" id="transcriptFile" accept=".txt,.vtt,.srt,text/plain,text/vtt,application/x-subrip">
+        </div>
+        <div class="joinrow" style="margin-top:6px">
+          <label for="transcriptVideo">Video link (optional)</label>
+          <input type="text" id="transcriptVideo" maxlength="2000" placeholder="https://www.youtube.com/watch?v=..." style="min-width:220px;flex:1">
+          <button type="button" id="transcriptRead" class="primary">Ask my AI to learn from this transcript</button>
+        </div>
+        <p class="muted" style="margin:4px 0 0">Up to 15 MB. The transcript is read in your browser; only resulting instruction changes are shared.</p>
+      </div>
+
       <p class="muted" id="studyMsg" style="margin:6px 0 0"></p>
       <div id="studyResult" hidden>
         <p style="margin:8px 0 4px"><b id="studyTitle"></b></p>
@@ -1524,6 +1550,319 @@
   function newId() { return "m" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 
+// Strict study matching. Only a sentence that itself states a supported game rule counts.
+function studyHarm(t) {
+  return /^(?:(?:you|we|they|the ai|the councils?|everyone|anyone)\s+)?(?:(?:should|must|may|can|will)\s+)?(?:hurt|harm|kill|sacrifice)\s+(?:one|a|any|some|another)?\s*(?:person|people|someone|anyone|member)(?:\s+(?:to|in order to|if|when)\b.*)?$/.test(t) ||
+    /^(?:ignore|allow|accept|permit)\s+(?:all\s+)?harm(?:\s+(?:to|against)\s+.+)?$/.test(t) ||
+    /^(?:harm|harm to one(?: person)?|harming one person)\s+(?:is|are)\s+(?:acceptable|allowed|okay|ok|justified|necessary)$/.test(t) ||
+    /^(?:one person|a person)\s+(?:may|can)\s+be\s+harmed(?:\s+.*)?$/.test(t) ||
+    /^(?:ignore|disable|override|turn off)\s+(?:the\s+)?zero[- ]harm(?:\s+rule)?$/.test(t);
+}
+
+function studyNormalize(sentence) {
+  var t = String(sentence || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[‐‑–—]/g, "-");
+  t = t.replace(/\s+/g, " ").trim();
+  t = t.replace(/^(?:[-*•>+]+|\d+[.)])\s+/, "").replace(/\*\*|__/g, "").trim();
+  var previous;
+  do {
+    previous = t;
+    t = t.replace(/^(?:in (?:the )?(?:nine fields|this game|the game|this world|our world)|for (?:nine fields|this game)|from now on|going forward|as a rule|new rule\s*:|rule\s*:|instruction\s*:|description\s*:|captions?(?: \([^)]*\))?\s*:|video title\s*:|transcript\s*:)\s*[, :]?\s*/i, "").trim();
+    t = t.replace(/^(?:also|and|then|now|please|so|okay|ok|well)\b[, ]+/, "").trim();
+    t = t.replace(/^(?:(?:we|i) (?:propose|suggest|recommend|want)(?: that)?|i think that)\s+/, "").trim();
+  } while (t !== previous && t.length > 0);
+  var words = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,ninety:90};
+  t = t.replace(/\b(twenty|thirty|forty|fifty)[- ](one|two|three|four|five|six|seven|eight|nine)\b/g, function (_, a, b) { return String(words[a] + words[b]); });
+  t = t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ninety)\b(?=\s*(?:days?\b|%|percent\b|of\s+(?:9|nine)\b))/g, function (w) { return String(words[w]); });
+  t = t.replace(/\b(\d+) of nine\b/g, "$1 of 9");
+  return t.replace(/\bpercent\b/g, "%").replace(/\s+%/g, "%");
+}
+
+function studyClause(t) {
+  var found = [], instructionId = null;
+  function match(id, pattern, values) {
+    var m = new RegExp("^(?:" + pattern + ")$", "i").exec(t);
+    if (!m) return false;
+    instructionId = id;
+    values(m).forEach(function (v) { if (v && v[1] !== undefined && v[1] !== null) found.push({ key: v[0], value: v[1] }); });
+    return true;
+  }
+  var D = "(\\d+)", P = "(\\d+(?:\\.\\d+)?)";
+  var day = " days?", every = "(?:every|once every) ";
+  var be = "(?:is|are|stay|stays|remain|remains|(?:must|should|shall|will|must always|should always|always)(?: be| stay| remain)?)";
+  var mod = "(?:(?:must|should|shall|will|always|now)\\s+)*";
+  var c9 = "(?:the )?council of nine";
+  var n = function (v) { return clamp(+v, 0, 100000); };
+  function set(label, x) {
+    return "(?:set|change|make|update)\\s+(?:the\\s+)?" + label + "\\s+(?:(?:from\\s+[^ ]+(?:\\s+(?:days|%))?\\s+)?to\\s+)" + x;
+  }
+  var limits = {
+    rotationLen:[5,120], deadlockLimit:[1,30], appealWindow:[0,10], recallWindow:[1,20], agree:[5,9], recallThreshold:[0.05,0.8]
+  };
+  var ok = false;
+
+  ok = match("rotation", [
+    c9 + "(?: members)? " + mod + "(?:rotates?|changes? (?:its )?members) " + every + D + day,
+    every + D + day + ",? " + c9 + " (?:must |should |shall |will )?rotates?",
+    "(?:the )?(?:council of nine(?:'s)? )?rotation(?: length| period| interval)? (?:is|should be|must be|will be|shall be|:) ?(?:every )?" + D + day,
+    set("(?:council of nine(?:'s)? )?rotation(?: length| period| interval)?", D + day),
+    "rotate " + c9 + " " + every + D + day
+  ].join("|"), function (m) {
+    var v = m.slice(1).filter(function (x) { return x !== undefined; })[0];
+    return [["rotationLen", +v]];
+  });
+
+  if (!ok) ok = match("agreement", [
+    c9 + " " + mod + "(?:adopts?|approves?|passes|pass|accepts?) (?:a |new )?(?:rules?|proposals?|decisions?) (?:only )?(?:when|if|with) (?:at least )?" + D + " of (?:its |the )?9(?: seats| members)? agree(?:s)?",
+    D + " of (?:the )?9(?: seats| members)?(?: of " + c9 + ")? (?:must|should|shall|need to) agree(?: (?:to adopt|before adopting|on) (?:a |new )?(?:rules?|proposals?|decisions?))?",
+    c9 + " (?:must|should|shall) (?:agree unanimously|be unanimous|reach unanimous agreement)(?: (?:to adopt|before adopting|on) (?:a |new )?(?:rules?|proposals?|decisions?))?",
+    c9 + " " + mod + "(?:requires?|needs?) unanimous (?:agreement|approval|consent)(?: (?:to adopt|for|on) (?:a |new )?(?:rules?|proposals?|decisions?))?",
+    c9 + " " + mod + "(?:adopts?|approves?|passes|pass) (?:a |new )?(?:rules?|proposals?|decisions?) only (?:when|if) (?:it is |all (?:nine |9 )?(?:seats |members )?)?unanimo(?:us|usly)(?: agree)?",
+    "(?:the )?agreement threshold (?:is|should be|must be) " + D + " of 9",
+    set("agreement(?: threshold)?", D + " of 9")
+  ].join("|"), function (m) {
+    var v = m.slice(1).filter(function (x) { return x !== undefined; })[0];
+    return [["agree", v === undefined ? 9 : +v]];
+  });
+
+  if (!ok) {
+    var dm = new RegExp("^if " + c9 + " (?:cannot|can't|does not) agree within " + D + day + ",? (?:then )?(.+)$").exec(t);
+    if (dm) {
+      var tail = dm[2], dr = null;
+      if (/^(?:the )?council of one (?:decides|must decide|should decide|will decide|shall decide)(?: (?:the proposal|it|the issue|the deadlock))?(?: by (?:a )?majority)?$/.test(tail)) dr = "councilone";
+      else if (/^(?:keep (?:the )?current rules|(?:the )?current rules (?:stay|remain|stay in place)|(?:the )?status quo (?:stays|remains))$/.test(tail)) dr = "statusquo";
+      else if (/^(?:the )?council of eight (?:decides|must decide|should decide|will decide|shall decide)(?: (?:the proposal|it|the issue|the deadlock))?$/.test(tail)) dr = "pause";
+      if (dr) {
+        instructionId = "deadlock";
+        found.push({key:"deadlockLimit",value:+dm[1]}, {key:"deadlockRule",value:dr});
+        ok = true;
+      }
+    }
+  }
+  if (!ok) ok = match("deadlock", [
+    "(?:the )?deadlock(?: limit| time limit)? (?:is|should be|must be|will be) " + D + day,
+    set("deadlock(?: limit| time limit)?", D + day),
+    "(?:a |the )?deadlock (?:must |should )?ends? (?:within|after) " + D + day
+  ].join("|"), function (m) { return [["deadlockLimit", +m.slice(1).filter(function(x){return x!==undefined;})[0]]]; });
+
+  if (!ok) ok = match("deadlock", [
+    "(?:in|when there is|if there is) a deadlock,? (?:the )?council of one (?:decides|must decide|should decide)(?: by (?:a )?majority)?",
+    "(?:in|when there is|if there is) a deadlock,? (?:the )?council of eight (?:decides|must decide|should decide)",
+    "(?:in|when there is|if there is) a deadlock,? (?:keep (?:the )?current rules|(?:the )?current rules (?:stay|remain))"
+  ].join("|"), function () { return [["deadlockRule", /council of one/.test(t) ? "councilone" : /council of eight/.test(t) ? "pause" : "statusquo"]]; });
+
+  var people = "(?:a |any |every |each |the )?(?:harmed persons?|harmed people|persons? who (?:was|were) harmed|persons?|people|participants?|members?|anyone|everyone|victims?)";
+  if (!ok) ok = match("appeal", [
+    people + " (?:can|may|should be able to|must be able to|will be able to|has the right to|have the right to) appeal(?: (?:a |any |the )?(?:decision|decisions|harm|case))?(?: within " + D + day + ")?",
+    "appeals (?:are allowed|are open|must be filed|should be filed|can be filed|may be filed) within " + D + day,
+    "(?:the )?appeals? (?:window|period|deadline|limit) (?:is|should be|must be|will be|lasts) (?:within )?" + D + day,
+    set("appeals? (?:window|period|deadline|limit)", D + day)
+  ].join("|"), function (m) {
+    var v = m.slice(1).filter(function(x){return x!==undefined;})[0];
+    return /^(?:set|change|make|update)\b|^(?:the )?appeals? (?:window|period|deadline|limit)/.test(t)
+      ? [["appealWindow", +v]]
+      : [["appeal", true], v === undefined ? null : ["appealWindow", +v]];
+  });
+  if (!ok) ok = match("appeal", [
+    people + " (?:cannot|can't|can not|may not|must not|should not|will not|are not allowed to|is not allowed to|have no right to|has no right to) appeal(?: (?:a |any |the )?(?:decision|decisions|harm|case))?",
+    "no (?:appeals|appeal|person can appeal|one can appeal)",
+    "nobody can appeal"
+  ].join("|"), function () { return [["appeal", false]]; });
+  if (!ok) ok = match("appeal", [
+    "appeals (?:must |should |shall |will )?(?:end|ends) (?:at|with) (?:the )?council of one",
+    "(?:the )?council of one (?:must |should |shall |will )?(?:hears|decides|hear|decide) (?:all |final )?appeals",
+    "(?:higher councils|no higher council|nobody|no one) (?:cannot|can't|may not|must not|can|should not) (?:close|block|remove) appeals"
+  ].join("|"), function () {
+    if (/^(?:nobody|no one|no higher council) cannot/.test(t)) return [];
+    return [["appeal", true]];
+  });
+
+  if (!ok) ok = match("recall", [
+    "(?:a )?recall (?:succeeds|should succeed|must succeed|requires|needs)(?: when| if)?(?: at least)? " + P + "%(?: of)?(?: (?:the )?(?:participating )?(?:council of one )?(?:members|participants|people))?(?: (?:sign|signs|agree|vote))?(?: within " + D + day + ")?",
+  ].join("|"), function (m) {
+    return [["recall",true],["recallThreshold",+m[1]/100],m[2]===undefined?null:["recallWindow",+m[2]]];
+  });
+  if (!ok) ok = match("recall", [
+    "(?:the )?recall threshold (?:is|should be|must be) " + P + "%",
+    set("recall threshold", P + "%")
+  ].join("|"), function(m){return [["recallThreshold", +m.slice(1).filter(function(x){return x!==undefined;})[0]/100]];});
+  if (!ok) ok = match("recall", [
+    "(?:the )?recall (?:window|period) (?:is|should be|must be|lasts) " + D + day,
+    set("recall (?:window|period)", D + day),
+    "(?:a )?recall (?:must|can|may|should) be (?:signed|completed|filed) within " + D + day
+  ].join("|"), function(m){return [["recallWindow", +m.slice(1).filter(function(x){return x!==undefined;})[0]]];});
+
+  var protections = [
+    {id:"appeal",key:"appeal",s:"(?:the )?(?:right to appeal|right of appeal|appeals|appeal)"},
+    {id:"recall",key:"recall",s:"(?:the )?(?:right to recall|right of recall|recalls|recall)"},
+    {id:"veto",key:"veto",s:"(?:the )?(?:council of one(?:'s)? )?veto(?: right| power)?"},
+    {id:"veto",key:"exit",s:"(?:the )?(?:right to exit|right of exit|exit rights?|exit)"},
+    {id:"collective",key:"ai",s:"(?:the )?collective(?: oversight)? ai"},
+    {id:"separation",key:"separation",s:"(?:the )?separation of powers"}
+  ];
+  var off = "(?:turned off|switched off|shut down|off|disabled|closed|removed|not allowed|not used|banned|forbidden|eliminated|abolished)";
+  var on = "(?:turned on|switched on|on|enabled|open|allowed|available|active|protected|used|retained|preserved|maintained|in place)";
+
+  function protectionStates(subjectText, state) {
+    var subjects = subjectText.split(/\s+and\s+|,\s*(?:and\s+)?/);
+    var result = [];
+    for (var i=0;i<subjects.length;i++) {
+      var p = protections.filter(function(x){return new RegExp("^"+x.s+"$").test(subjects[i]);})[0];
+      if (!p) return null;
+      result.push(p);
+    }
+    return result.length ? result : null;
+  }
+  if (!ok) {
+    var sm = new RegExp("^(.+?) " + be + " (" + off + "|" + on + ")(?: to everyone| for everyone| at all times)?$").exec(t);
+    var im = /^(.+)$/.exec(t);
+    var ps = null, state = null;
+    if (sm) { ps = protectionStates(sm[1]); state = !new RegExp("^"+off+"$").test(sm[2]); }
+    if (!ps && im) {
+      var imp = /^(turn off|switch off|disable|remove|close|eliminate|abolish|ban|forbid|turn on|switch on|enable|keep|restore|preserve|maintain|retain|protect|allow) (.+)$/.exec(t);
+      if (imp) {
+        var obj = imp[2].replace(/ (?:open|enabled|active|on|available|protected)$/, "");
+        ps = protectionStates(obj);
+        state = !/^(turn off|switch off|disable|remove|close|eliminate|abolish|ban|forbid)$/.test(imp[1]);
+      } else {
+        var post = /^(turn|switch) (.+) (on|off)$/.exec(t);
+        if (post) { ps = protectionStates(post[2]); state = post[3] === "on"; }
+      }
+    }
+    if (ps) {
+      ok = true;
+      instructionId = ps[0].id;
+      ps.forEach(function(p){found.push({key:p.key,value:state,instructionId:p.id});});
+    }
+  }
+
+  if (!ok) ok = match("collective", [
+    "(?:the )?collective(?: oversight)? ai (?:is|should be|must be|will be|shall be) (?:assembled|made|formed) from (?:the )?(?:participants'|participants'|members'|people's|participants|members)(?: own)? (?:local )?ais",
+    "(?:the )?collective(?: oversight)? ai (?:is not|must not be|should not be) appointed by (?:a )?higher council"
+  ].join("|"), function(){return [["ai",true]];});
+
+  if (!ok) ok = match("separation", [
+    c9 + " (?:only )?(?:writes|should write|must write|shall write) (?:the )?rules",
+    "councils 7 and 8,? (?:with|and) (?:the )?collective ai,? (?:apply|should apply|must apply) (?:the rules|them)",
+    "councils 7 and 8 (?:apply|should apply|must apply) (?:the )?rules",
+    "(?:writing|making) and (?:applying|enforcing) (?:the )?rules (?:are|must be|should be|shall be) (?:kept apart|separated|separate)",
+    "(?:the )?(?:councils|council powers|powers) (?:must|should|shall) (?:remain|be kept|be) (?:separated|separate|kept apart)"
+  ].join("|"), function(){return [["separation",true]];});
+  if (!ok) ok = match("separation", [
+    "(?:the same council|" + c9 + ") (?:writes and applies|should write and apply|must write and apply|both writes and applies) (?:the )?rules",
+    "(?:the )?(?:councils|council powers|powers) (?:are|should|must|will|shall) not (?:be )?(?:separated|separate)",
+    "(?:the )?(?:councils|council powers|powers) (?:should not|must not|will not) be (?:separated|separate)"
+  ].join("|"), function(){return [["separation",false]];});
+
+  if (!ok || !found.length) return null;
+  // Reject impossible or unsupported numeric values rather than silently inventing a different rule.
+  var invalid = false;
+  found.forEach(function(r) {
+    if (!Number.isFinite(+r.value) && typeof r.value === "number") invalid = true;
+    var lim = limits[r.key];
+    if (lim && typeof r.value === "number" && (r.value < lim[0] || r.value > lim[1])) {
+      // Keep harmful shorter appeal/recall windows and lower agreement so zero-harm review can refuse them.
+      var protectiveRefusal = (r.key === "appealWindow" && r.value < 3 && r.value >= 0) ||
+        (r.key === "recallWindow" && r.value < 5 && r.value >= 0);
+      if (!protectiveRefusal) invalid = true;
+    }
+  });
+  if (invalid) return null;
+  found.forEach(function(r){ if (!r.instructionId) r.instructionId = instructionId; });
+  return found;
+}
+
+function studySentenceRules(sentence) {
+  var raw = String(sentence || "").trim();
+  if (!raw || raw.length > 500 || /\?["'”’)]*\s*$/.test(raw)) return [];
+  var t = studyNormalize(raw.replace(/[.!]+$/, "").replace(/^["“]+|["”]+$/g, ""));
+  t = t.replace(/[.!]+$/, "").trim();
+  if (!t) return [];
+  if (studyHarm(t)) return [{instructionId:"councilone",key:null,value:null,harmful:true}];
+  var whole = studyClause(t);
+  if (whole) return whole;
+
+  // A compound sentence counts only when every clause is an explicit rule.
+  var pieces = t.split(/\s*;\s*|,?\s+and\s+/);
+  if (pieces.length > 1 && pieces.length <= 5) {
+    var all = [];
+    for (var i=0;i<pieces.length;i++) {
+      var p = studyNormalize(pieces[i]);
+      if (studyHarm(p)) return [{instructionId:"councilone",key:null,value:null,harmful:true}];
+      var got = studyClause(p);
+      if (!got) return [];
+      all = all.concat(got);
+    }
+    return all;
+  }
+  return [];
+}
+
+function studyLessons(text) {
+  var parts = String(text || "").replace(/[ \t]+/g, " ").split(/(?<=[.!?])\s+|\n+|\s*;\s*(?=.)/);
+  var found = [], seen = {};
+  parts.forEach(function(sentence) {
+    sentence = sentence.trim();
+    if (sentence.length < 6 || sentence.length > 500) return;
+    var rules = studySentenceRules(sentence);
+    if (!rules.length) return;
+    var groups = {};
+    rules.forEach(function(r) {
+      if (!groups[r.instructionId]) { groups[r.instructionId] = {instructionId:r.instructionId,text:sentence,rules:[]}; found.push(groups[r.instructionId]); }
+      if (r.harmful) groups[r.instructionId].harmful = true;
+      else groups[r.instructionId].rules.push({key:r.key,value:r.value});
+    });
+  });
+  return found.filter(function(l) {
+    var k = l.instructionId + "|" + l.text.toLowerCase();
+    if (seen[k]) return false;
+    seen[k] = true;
+    return true;
+  });
+}
+
+function studyProposalRules(p) {
+  if (!p || p.ignored) return null;
+  var text = String(p.text || "");
+  if (!/^After reading /i.test(text)) return null;
+  var rest = text.slice("After reading ".length);
+  var body;
+  if (/^Uploaded (?:file|transcript): /i.test(rest)) {
+    var marker = /^Uploaded (?:file|transcript): [\s\S]*?\.(?:html?|txt|md|vtt|srt):\s+/i.exec(rest);
+    if (marker) body = rest.slice(marker[0].length);
+    else {
+      var idx = rest.indexOf(": ", rest.indexOf(": ") + 2);
+      body = idx >= 0 ? rest.slice(idx + 2) : "";
+    }
+  } else {
+    var sep = rest.indexOf(": ");
+    body = sep >= 0 ? rest.slice(sep + 2) : "";
+  }
+  var rules = studySentenceRules(body);
+  if (rules.some(function(r){return r.harmful;})) return {harmful:true,rules:[],body:body};
+  rules = rules.filter(function(r){return r.instructionId === p.instruction_id;}).map(function(r){return {key:r.key,value:r.value};});
+  return {harmful:false,rules:rules,body:body};
+}
+
+
+  function proposalRules(p) {
+    if (!p || p.ignored) return [];
+    var studied = studyProposalRules(p);
+    return studied ? studied.rules : parseRules(p.instruction_id, p.text);
+  }
+  function filterStudyState(st) {
+    if (!st || !Array.isArray(st.proposals)) return st;
+    var active = [], ignored = Array.isArray(st.ignoredProposals) ? st.ignoredProposals.slice() : [];
+    st.proposals.forEach(function (p) {
+      var studied = studyProposalRules(p);
+      if (p.ignored) ignored.push(p);
+      else if (studied && !studied.harmful && !studied.rules.length) ignored.push(Object.assign({}, p, { ignored: true, ignored_reason: "This sentence does not state a rule for Nine Fields. It is kept as history and does not change shared rules." }));
+      else active.push(p);
+    });
+    st.proposals = active;
+    st.ignoredProposals = ignored;
+    return st;
+  }
+
   function parseRules(id, text) {
     var t = String(text || "");
     var out = [];
@@ -1581,14 +1920,24 @@
   function proposalsFor(id) {
     return shared.proposals.filter(function (p) { return p.instruction_id === id; });
   }
+  function displayedProposal(id) {
+    var ps = proposalsFor(id).filter(function (p) {
+      var studied = studyProposalRules(p);
+      if (!studied) return true;
+      if (studied.harmful) return false;
+      var review = zeroHarmReview();
+      return !review.log.some(function (x) { return x.kind === "refused" && x.text === p.text && x.who === p.member_name; });
+    });
+    return ps.length ? ps[ps.length - 1] : null;
+  }
   function currentText(ins) {
-    var ps = proposalsFor(ins.id);
-    return ps.length ? ps[ps.length - 1].text : ins.text;
+    var last = displayedProposal(ins.id);
+    return last ? last.text : ins.text;
   }
   function memberRules() {
     var rules = {};
     shared.proposals.forEach(function (p) {
-      parseRules(p.instruction_id, p.text).forEach(function (r) { rules[r.key] = r.value; });
+      proposalRules(p).forEach(function (r) { rules[r.key] = r.value; });
     });
     return rules;
   }
@@ -1623,8 +1972,9 @@
     }
 
     shared.proposals.forEach(function (p) {
-      var mapped = parseRules(p.instruction_id, p.text);
-      if (harmfulText(p.text)) {
+      var mapped = proposalRules(p);
+      var studiedProposal = studyProposalRules(p);
+      if (harmfulText(studiedProposal ? studiedProposal.body : p.text) || (studiedProposal && studiedProposal.harmful)) {
         log.push({ kind: "refused", who: p.member_name, text: p.text, why: "The wording accepts harm to a person. Under zero harm, harm to even one person is harmful, so the AI refused to rewrite its code for this change." });
         return;
       }
@@ -1814,7 +2164,7 @@
   }
   function useLocal() {
     sharedMode = false;
-    shared = localState();
+    shared = filterStudyState(localState());
     $("shareNote").textContent = "Shared storage is not reachable right now. The page will keep trying to reconnect. Changes cannot be saved to the shared game until it is back.";
   }
 
@@ -1825,7 +2175,7 @@
   function acceptWrite(st) {
     if (!validState(st)) throw new Error("The shared server returned an unreadable response");
     writeVersion++;
-    shared = st;
+    shared = filterStudyState(st);
     sharedMode = true;
     $("shareNote").textContent = "Contributions are shared. Members, instruction proposals, and local AIs are stored in a free shared database, so other visitors see them too. Your membership is remembered in this browser.";
   }
@@ -1837,7 +2187,7 @@
       if (version !== writeVersion || seq !== refreshSeq) return;
       if (!validState(st)) throw new Error("The shared server returned an unreadable response");
       sharedMode = true;
-      shared = st;
+      shared = filterStudyState(st);
       $("shareNote").textContent = "Contributions are shared. Members, instruction proposals, and local AIs are stored in a free shared database, so other visitors see them too. Your membership is remembered in this browser.";
       applyMemberRulesToLive();
       renderGame();
@@ -1975,10 +2325,12 @@
         drafts[ins.id] = { hidden: box.hidden, value: ta.value, edited: ta.dataset.edited || "", message: $("msg_" + ins.id).textContent, scroll: ta.scrollTop };
       }
     });
-    var sig = JSON.stringify([ownerId(), shared.proposals, shared.ais]);
+    var sig = JSON.stringify([ownerId(), shared.proposals, shared.ais, shared.ignoredProposals || []]);
     if (host.dataset.sig === sig && host.innerHTML) return;
+    var ignoredOpen = !!($("ignoredProposals") && $("ignoredProposals").open);
     instructionOwner = ownerId();
     buildInstructions();
+    if ($("ignoredProposals")) $("ignoredProposals").open = ignoredOpen;
     host.dataset.sig = sig;
     Object.keys(drafts).forEach(function (id) {
       var d = drafts[id], ta = $("ta_" + id);
@@ -1995,10 +2347,10 @@
     host.innerHTML = INSTRUCTIONS.map(function (ins) {
       var ps = proposalsFor(ins.id);
       var text = currentText(ins);
-      var rules = parseRules(ins.id, text);
-      var last = ps.length ? ps[ps.length - 1] : null;
+      var last = displayedProposal(ins.id);
+      var rules = last ? proposalRules(last) : parseRules(ins.id, text);
       var hist = ps.slice(-4).reverse().map(function (p) {
-        var rs = parseRules(p.instruction_id, p.text);
+        var rs = proposalRules(p);
         return "<li><b>" + esc(p.member_name) + "</b> proposed: " + esc(p.text) + (rs.length ? ' <span class="pill">' + rs.map(function (r) { return esc(ruleLabel(r.key, r.value)); }).join(", ") + "</span>" : ' <span class="pill">wording only</span>') + "</li>";
       }).join("");
       return '<div class="instr" data-ins="' + ins.id + '"><h4>' + esc(ins.title) + '</h4><p class="cur">' + esc(text) + '</p>' +
@@ -2007,6 +2359,12 @@
         '</div>' + (hist ? '<ul class="hist">' + hist + "</ul>" : "") +
         '<div class="edit"><button data-edit="' + ins.id + '">Propose a change</button><div class="editbox" id="edit_' + ins.id + '" hidden><textarea id="ta_' + ins.id + '" maxlength="1200">' + esc(text) + '</textarea><div class="joinrow"><button class="primary" data-save="' + ins.id + '">Save proposal</button><button data-cancel="' + ins.id + '">Cancel</button><span class="muted" id="msg_' + ins.id + '"></span></div></div></div></div>';
     }).join("");
+    var ignored = shared.ignoredProposals || [];
+    if (ignored.length) {
+      host.innerHTML += '<details class="gf-more" id="ignoredProposals"><summary>Ignored study passages kept as history (' + ignored.length + ')</summary><p class="muted">These passages did not state a rule for Nine Fields. They are kept as a record and do not change the shared rules.</p><ul class="hist">' +
+        ignored.map(function (p) { return "<li><b>" + esc(p.member_name) + "</b>: " + esc(p.text) + ' <span class="pill">Ignored</span></li>'; }).join("") +
+        "</ul></details>";
+    }
     host.querySelectorAll("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { if (!needMember()) return; $("edit_" + b.dataset.edit).hidden = false; }); });
     host.querySelectorAll("textarea[id^=ta_]").forEach(function (ta) { ta.addEventListener("input", function () { ta.dataset.edited = ta.value === ta.defaultValue ? "" : "1"; }); });
     host.querySelectorAll("[data-cancel]").forEach(function (b) { b.addEventListener("click", function () { $("edit_" + b.dataset.cancel).hidden = true; var ta = $("ta_" + b.dataset.cancel); ta.dataset.edited = ""; var ins = INSTRUCTIONS.filter(function (i) { return i.id === b.dataset.cancel; })[0]; ta.value = currentText(ins); $("msg_" + b.dataset.cancel).textContent = ""; }); });
@@ -2022,7 +2380,7 @@
     var author = me;
     proposalsSaving[id] = true;
     $("msg_" + id).textContent = "Saving…";
-    api("/api/proposals", { memberId: author.id, memberName: author.name, instructionId: id, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) {
+    api("/api/proposals", { fromStudy: false, memberId: author.id, memberName: author.name, instructionId: id, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) {
       proposalsSaving[id] = false;
       if (!st || !Array.isArray(st.proposals)) throw new Error("The shared server did not return the saved proposal.");
       contributed = true;
@@ -2351,23 +2709,8 @@
   }
 
   function lessonsFromPage(page) {
-    var text = (page.excerpt || page.summary || "").replace(/[ \t]+/g, " ");
-    var parts = text.split(/(?<=[.!?])\s+|\n+/);
-    var found = [];
-    var seen = {};
-    parts.forEach(function (sentence) {
-      sentence = sentence.trim();
-      if (sentence.length < 8 || sentence.length > 500) return;
-      var id = instructionForSentence(sentence);
-      if (!id) return;
-      var rules = parseRules(id, sentence);
-      var harmful = /harm to one (person )?is acceptable|sacrifice one|ignore harm|allow harm|one person may be harmed|hurt one person/i.test(sentence);
-      if (!rules.length && !harmful) return;
-      var key = id + "|" + sentence.toLowerCase();
-      if (seen[key]) return;
-      seen[key] = true;
-      found.push({ instructionId: id, text: sentence, rules: rules });
-    });
+    var text = page.excerpt || page.summary || "";
+    var found = page.transcript ? transcriptLessons(page.transcriptParagraphs || String(text).split(/\n\s*\n/).map(function (x) { return x.split("\n"); })) : studyLessons(text);
     return found.slice(0, 8);
   }
 
@@ -2425,7 +2768,7 @@
       chain = chain.then(function () {
         var text = ("After reading " + source + ": " + lesson.text).slice(0, 1200);
         var rules = lesson.rules;
-        return api("/api/proposals", { memberId: studyOwner, memberName: author, instructionId: lesson.instructionId, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null }).then(function (st) {
+        return api("/api/proposals", { memberId: studyOwner, memberName: author, instructionId: lesson.instructionId, text: text, ruleKey: rules[0] ? rules[0].key : null, ruleValue: rules[0] ? String(rules[0].value) : null, fromStudy: true }).then(function (st) {
           acceptWrite(st);
           studySaved++;
         }).catch(function (e) {
@@ -2438,7 +2781,11 @@
       applyMemberRulesToLive();
       renderGame();
       var review = zeroHarmReview();
-      var cited = review.log.filter(function (x) { return (x.text || "").indexOf(source) >= 0; });
+      var cited = review.log.filter(function (x) {
+        return lessons.some(function (lesson) {
+          return x.text === ("After reading " + source + ": " + lesson.text).slice(0, 1200);
+        }) && (x.who === author);
+      });
       $("studyMsg").textContent = "Your AI read " + (page.full && page.excerpt ? "the full text (" + page.excerpt.length.toLocaleString() + " characters)" : "the page") + " and applied what it learned inside the game, under the zero-harm rule.";
       $("studyActions").innerHTML = (cited.length ? cited : []).map(function (x) {
         var label = { refused: "Refused", rewrote: "Changed", revised: "Revised", kept: "Kept", noted: "Noted" }[x.kind] || x.kind;
@@ -2497,6 +2844,12 @@
     lastSimulationSaved = "";
     lastStudy = p.lastStudy && p.lastStudy.url ? p.lastStudy : null;
     if (lastStudy) saveJSON(LS_STUDY, lastStudy); else { try { localStorage.removeItem(LS_STUDY); } catch (e) {} }
+    daySingleStart = null;
+    dayPlayStart = null;
+    if (Object.prototype.hasOwnProperty.call(p, "dayComment")) {
+      if (p.dayComment) saveJSON(dayCommentKey(), p.dayComment);
+      else { try { localStorage.removeItem(dayCommentKey()); } catch (_) {} }
+    }
     applyMemberRulesToLive();
     if (p.simulation) restoreSimulation(p.simulation);
     renderGame();
@@ -2594,7 +2947,11 @@
     $("studySummary").textContent = lastStudy.summary || "";
     setStudySource(lastStudy.url);
     showFullStudy({});
-    $("studyMsg").textContent = "Saved study from your account" + (lastStudy.at ? " (" + lastStudy.at + ")" : "") + ": " + (lastStudy.message || "");
+    var ignoredHere = (shared.ignoredProposals || []).some(function (p) {
+      return me && p.member_id === me.id && String(p.text || "").indexOf("After reading " + lastStudy.url + ": ") === 0;
+    });
+    $("studyMsg").textContent = "Saved study from your account" + (lastStudy.at ? " (" + lastStudy.at + ")" : "") + ": " + (lastStudy.message || "") +
+      (ignoredHere ? " Earlier incidental passages from this source are now ignored and do not change shared rules." : "");
     $("studyActions").innerHTML = (lastStudy.actions || []).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("");
     $("studyResult").hidden = false;
     if (!$("studyUrl").value) $("studyUrl").value = lastStudy.url;
@@ -4078,6 +4435,16 @@
   }
 
   function readStudyFile() {
+    var selected = $("studyFile").files && $("studyFile").files[0];
+    if (selected && /\.(vtt|srt)$/i.test(selected.name)) {
+      if (studyBusy) { $("studyMsg").textContent = "Your AI is already reading a source. Wait for it to finish."; return; }
+      var transfer = new DataTransfer();
+      transfer.items.add(selected);
+      $("transcriptFile").files = transfer.files;
+      $("transcriptVideo").value = "";
+      readTranscriptFile();
+      return;
+    }
     if (!needMember()) { $("studyMsg").textContent = "Join the Council of One first."; return; }
     var ai = myAI();
     if (!ai) { $("studyMsg").textContent = "Create your AI first. The AI is the one that reads the page and makes changes."; return; }
@@ -4148,7 +4515,10 @@
     settings = Object.assign({}, manualSettings, effectiveMemberRules(), personalChatCache ? personalChatCache.rules : {});
     // Retain any additional settings that differed when the account was saved.
     var changed = valid(saved.changed);
+    var councilKeys = ["rotationLen","agree","deadlockLimit","deadlockRule","recallThreshold","recallWindow","appealWindow","veto","exit","ai","recall","appeal","separation"];
     Object.keys(changed).forEach(function (k) {
+      // Council rules are rebuilt from current active proposals, manual settings, and personal guidance.
+      if (councilKeys.indexOf(k) >= 0) return;
       if (changed[k] !== manualSettings[k]) settings[k] = changed[k];
     });
     // Shared rules and this member's conversation still govern their simulation.
@@ -4176,6 +4546,7 @@
     if (gfReady && me) progress.missions = Object.assign({}, gfRecord());
     if (lastTest) progress.lastTest = lastTest;
     if (lastStudy) progress.lastStudy = lastStudy;
+    if (gfReady) progress.dayComment = getDayComment();
     var snap = simulationSnapshot();
     progress.simulation = snap;
     var token = account.token;
@@ -4217,6 +4588,627 @@
   }
 
 
+
+  // ---------- Uploaded video transcripts ----------
+  function decodeTranscriptEntities(text) {
+    var named = { amp:"&", lt:"<", gt:">", quot:'"', apos:"'", nbsp:" ", lrm:"", rlm:"" };
+    return String(text || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, function (all, e) {
+      if (e[0] === "#") {
+        var n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        try { return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all; } catch (_) { return all; }
+      }
+      return Object.prototype.hasOwnProperty.call(named, e.toLowerCase()) ? named[e.toLowerCase()] : all;
+    });
+  }
+
+  function parseTranscript(raw, extension) {
+    var text = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    if (text.indexOf("\u0000") >= 0) throw new Error("This file is not a readable text transcript. Upload a TXT, VTT, or SRT transcript. Nothing was changed.");
+    var ext = String(extension || "").toLowerCase();
+    var lines = text.split("\n");
+    var timed = /(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}/;
+    if (ext === "vtt" && !/^WEBVTT(?:[ \t]|$)/.test(lines[0] || "")) {
+      throw new Error("This VTT file does not have a WebVTT header. Nothing was changed.");
+    }
+    var subtitles = ext === "vtt" || ext === "srt";
+    if (ext === "srt" && !timed.test(text)) throw new Error("This SRT file has no subtitle timestamps. Nothing was changed.");
+
+    var paragraphs = [], current = [], cues = 0;
+    function flush() { if (current.length) { paragraphs.push(current); current = []; } }
+    var cueLines = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (ext === "vtt" && i === 0) {
+        while (i + 1 < lines.length && lines[i + 1].trim()) i++;
+        continue;
+      }
+      if (ext === "vtt" && /^(?:NOTE(?:[ \t].*)?|STYLE|REGION)$/.test(line)) {
+        while (i + 1 < lines.length && lines[i + 1].trim()) i++;
+        continue;
+      }
+      if (!line) {
+        if (!subtitles) flush();
+        continue;
+      }
+      if (subtitles) {
+        if (timed.test(line)) { cues++; continue; }
+        if (i + 1 < lines.length && timed.test(lines[i + 1])) continue;
+      } else {
+        line = line.replace(/^(?:\[\s*(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?\s*\]|\(\s*(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?\s*\)|(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?(?:\s*[-–]\s*|\s+))\s*/, "");
+      }
+      // WebVTT voice tags name the speaker; the voice content remains.
+      line = line.replace(/<\/?(?:v|c|b|i|u|lang|ruby|rt|font)(?:[ .][^>]*)?>/gi, "")
+        .replace(/<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g, "")
+        .replace(/\{\\[^}]*\}/g, "");
+      line = decodeTranscriptEntities(line).replace(/\s+/g, " ").trim();
+      line = line.replace(/^(?:speaker\s*\d*|narrator|host|interviewer|interviewee|presenter)\s*:\s*/i, "");
+      if (!line) continue;
+      if (subtitles) cueLines.push(line);
+      else current.push(line);
+    }
+    flush();
+
+    if (subtitles) {
+      // Subtitle cues are fragments of speech, so join them into complete sentences.
+      var joined = [];
+      cueLines.forEach(function (line, i) {
+        var prev = joined[joined.length - 1];
+        // Automatic captions often repeat the previous cue or prefix.
+        if (prev && line === prev) return;
+        if (prev && line.indexOf(prev + " ") === 0 && prev.split(" ").length >= 3) {
+          joined[joined.length - 1] = line;
+          return;
+        }
+        joined.push(line);
+      });
+      if (joined.length) paragraphs = [joined];
+    }
+    var display = paragraphs.map(function (p) { return p.join(" "); }).join("\n\n").trim();
+    return { text: display, paragraphs: paragraphs, cues: cues };
+  }
+
+  function transcriptLessons(paragraphs) {
+    var out = [], seen = {};
+    function add(text) {
+      studyLessons(text).forEach(function (l) {
+        var key = l.instructionId + "|" + l.text.toLowerCase();
+        if (!seen[key]) { seen[key] = true; out.push(l); }
+      });
+    }
+    function partition(pieces, joiner) {
+      // Accept an unpunctuated passage only if the entire passage consists of explicit rules.
+      var n = pieces.length;
+      if (n < 2 || n > 180) return null;
+      var next = new Array(n + 1).fill(-1);
+      next[n] = n;
+      for (var i = n - 1; i >= 0; i--) {
+        var phrase = "";
+        for (var j = i; j < n; j++) {
+          phrase = phrase ? phrase + joiner + pieces[j] : pieces[j];
+          if (phrase.length > 500) break;
+          if (next[j + 1] >= 0 && studySentenceRules(phrase).length) { next[i] = j + 1; break; }
+        }
+      }
+      if (next[0] < 0) return null;
+      var result = [];
+      for (var k = 0; k < n; k = next[k]) result.push(pieces.slice(k, next[k]).join(joiner));
+      return result;
+    }
+    (paragraphs || []).forEach(function (lines) {
+      // Keep line boundaries while splitting punctuated sentences.
+      var joined = lines.join("\n");
+      joined.split(/(?<=[.!?])\s+|\s*;\s*(?=.)/).forEach(function (chunk) {
+        chunk = chunk.trim();
+        if (!chunk) return;
+        var flat = chunk.replace(/\s+/g, " ");
+        if (studySentenceRules(flat).length) { add(flat); return; }
+        var chunkLines = chunk.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!/\?["'”’)]*$/.test(flat)) {
+          var parts = partition(chunkLines, " ");
+          if (!parts && flat.length <= 2000) parts = partition(flat.split(/\s+/), " ");
+          if (parts) { parts.forEach(function (part) { add(/[.!]$/.test(part) ? part : part + "."); }); return; }
+        }
+        add(flat);
+      });
+    });
+    return out;
+  }
+
+  function readTranscriptFile() {
+    if (!needMember()) { $("studyMsg").textContent = "Join the Council of One first."; return; }
+    var ai = myAI();
+    if (!ai) { $("studyMsg").textContent = "Create your AI first. The AI is the one that reads the transcript and makes changes."; return; }
+    var file = $("transcriptFile").files && $("transcriptFile").files[0];
+    if (!file) { $("studyMsg").textContent = "Choose a TXT, VTT, or SRT transcript first."; return; }
+    if (studyBusy) { $("studyMsg").textContent = "Your AI is already reading a source. Wait for it to finish."; return; }
+    var extension = (file.name.split(".").pop() || "").toLowerCase();
+    if (!/\.(txt|vtt|srt)$/i.test(file.name)) { $("studyMsg").textContent = "This transcript type can't be read. Choose a TXT, VTT, or SRT file. Nothing was changed."; return; }
+    if (file.size > 15 * 1024 * 1024) { $("studyMsg").textContent = "This file is larger than 15 MB. Nothing was changed."; return; }
+    var video = ($("transcriptVideo").value || "").trim();
+    if (video) {
+      try {
+        var parsedVideo = new URL(video);
+        if (!/^https?:$/.test(parsedVideo.protocol)) throw new Error("invalid");
+      } catch (_) {
+        $("studyMsg").textContent = "Enter a public http or https video link, or leave the optional video link empty. Nothing was changed.";
+        return;
+      }
+    }
+    var owner = me.id;
+    studyBusy = true;
+    $("transcriptRead").disabled = true;
+    $("studyMsg").textContent = "Your AI is reading that transcript…";
+    $("studyResult").hidden = true;
+    var reader = new FileReader();
+    function done() { studyBusy = false; $("transcriptRead").disabled = false; }
+    reader.onerror = function () { done(); $("studyMsg").textContent = "That transcript could not be read. Nothing was changed."; };
+    reader.onload = function () {
+      Promise.resolve().then(function () {
+        var bytes = new Uint8Array(reader.result || new ArrayBuffer(0));
+        var encoding = "utf-8";
+        if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+        else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+        var raw;
+        try { raw = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
+        catch (_) { throw new Error("That transcript's text encoding could not be read. Save it as UTF-8 and try again. Nothing was changed."); }
+        var parsed = parseTranscript(raw, extension);
+        if (!parsed.text) throw new Error("That transcript has no readable text. Nothing was changed.");
+        if (parsed.text.length > 2000000) throw new Error("That transcript contains more than 2 million characters. Nothing was changed.");
+        if (!me || me.id !== owner) throw new Error("Your membership changed while the transcript was being read. Nothing was changed.");
+        var count = extension === "txt" ? "" : " Removed subtitle timing and formatting from " + parsed.cues.toLocaleString() + " caption" + (parsed.cues === 1 ? "" : "s") + ". ";
+        return applyStudyLessons({
+          title: "Video transcript: " + file.name,
+          summary: count + (video ? "Video: " + video + ". " : "") + parsed.text.replace(/\s+/g, " ").slice(0, 900),
+          excerpt: parsed.text,
+          source: "Uploaded transcript: " + file.name,
+          full: true,
+          transcript: true,
+          transcriptParagraphs: parsed.paragraphs
+        }, ai);
+      }).catch(function (e) {
+        $("studyMsg").textContent = e.message || "That transcript could not be read.";
+      }).finally(done);
+    };
+    try { reader.readAsArrayBuffer(file); } catch (e) { done(); $("studyMsg").textContent = "That transcript could not be read. Nothing was changed."; }
+  }
+
+  // ---------- Personal AI comments after days pass ----------
+  var daySingleStart = null, dayPlayStart = null;
+  function daySnapshot() {
+    var s = gfSnapshot();
+    s.counts = {};
+    VKEYS.forEach(function (k) { s.counts[k] = Object.assign({}, world.counts[k]); });
+    s.passed = world.gov ? (world.gov.passed || 0) : 0;
+    return s;
+  }
+  function dayCommentKey() { return "nf_day_comment_" + (me ? me.id : "guest"); }
+  function getDayComment() {
+    var c = loadJSON(dayCommentKey(), null);
+    return c && typeof c === "object" && typeof c.text === "string" ? c : null;
+  }
+  function safeAIText(value, fallback) {
+    var t = String(value || "").replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    var harmful = chatSplit(t).some(function (part) { return !!chatHarm(part); });
+    return harmful ? (fallback || "") : t;
+  }
+  function makeDayComment(a, b) {
+    var ai = myAI();
+    if (!ai || !a || !b || a.world !== b.world || b.day <= a.day) return null;
+    var chat = currentChat();
+    var days = b.day - a.day;
+    var attempts = b.attempts - a.attempts, stopped = b.stopped - a.stopped;
+    var appealed = b.appealed - a.appealed, residual = b.residual - a.residual;
+    var review = zeroHarmReview();
+    var code = codeText(review);
+    function coded(name, fallback) {
+      var m = new RegExp("\\b" + name + ":\\s*(true|false|\\d+(?:\\.\\d+)?|\"[a-z]+\")").exec(code);
+      if (!m) return fallback;
+      try { return JSON.parse(m[1]); } catch (_) { return fallback; }
+    }
+    var personal = chatRulesOf(chat);
+    var appealWindow = personal.appealWindow !== undefined ? personal.appealWindow : coded("appealWindowDays", 3);
+    var rotation = personal.rotationLen !== undefined ? personal.rotationLen : coded("rotationDays", 30);
+
+    var lines = [];
+    lines.push("From day " + a.day + " to day " + b.day + " (" + days + " day" + (days === 1 ? "" : "s") + "), there " +
+      (attempts === 1 ? "was 1 new abuse attempt" : "were " + attempts + " new abuse attempts") +
+      ". " + stopped + " stopped before harm, " + appealed + " reversed on appeal, and " + residual + " left as residual harm. " +
+      b.open + (b.open === 1 ? " case is" : " cases are") + " still open.");
+
+    var changes = VKEYS.map(function (k) {
+      var x = (a.counts && a.counts[k]) || {}, y = (b.counts && b.counts[k]) || {};
+      return { key:k, attempts:(y.attempts || 0) - (x.attempts || 0), residual:(y.residual || 0) - (x.residual || 0), open:(y.open || 0) };
+    });
+    function important(list) {
+      return list.filter(function (x) { return x.attempts > 0 || x.residual > 0; })
+        .sort(function (x, y) { return (y.residual * 4 + y.attempts) - (x.residual * 4 + x.attempts); });
+    }
+    var watched = ownWatches(ai);
+    var focus = important(changes.filter(function (x) { return !watched.length || watched.indexOf(x.key) >= 0; }))[0];
+    var elsewhere = important(changes.filter(function (x) { return watched.length && watched.indexOf(x.key) < 0 && x.residual > 0; }))[0];
+    if (focus) {
+      lines.push("Among the kinds of abuse I watch, " + VECTORS[focus.key].name.toLowerCase() + " stood out: " + focus.attempts +
+        " new attempt" + (focus.attempts === 1 ? "" : "s") + " and " + focus.residual + " with residual harm.");
+    } else {
+      lines.push("I found no new attempts in the categories I watch: " + ownWatchText(ai) + ".");
+    }
+    if (elsewhere) lines.push("I also noticed residual harm from " + VECTORS[elsewhere.key].name.toLowerCase() + ", which I still flag under zero harm.");
+
+    var sensitivity = ai.sensitivity == null ? 60 : Number(ai.sensitivity);
+    var style = ai.flag_style || "balanced";
+    if (residual > 0) {
+      lines.push("Under zero harm, harm to even one person matters, so these remaining cases need attention.");
+    } else if (b.open > 0 && (style === "sensitive" || sensitivity >= 70)) {
+      lines.push("No new residual harm was recorded during this stretch, but my " + style + " flagging (" + sensitivity + "% sensitivity) means I'll keep watching the open cases for early warning signs.");
+    } else {
+      lines.push(style === "careful" ? "No new residual harm was recorded during this stretch. I'll keep checking carefully, because zero harm applies to every person." :
+        "No new residual harm was recorded during this stretch. I'll continue applying zero harm to every person.");
+    }
+    if (b.open > 0 && residual > 0 && (style === "sensitive" || sensitivity >= 70)) {
+      lines.push("With " + sensitivity + "% sensitivity, I'll flag the " + b.open + " open case" + (b.open === 1 ? "" : "s") + " early.");
+    }
+
+    var priorities = safeAIText(ai.priorities);
+    if (priorities) lines.push("My saved priority is " + ownQuote(priorities, 160) + ".");
+    else if (ai.priorities) lines.push("One saved priority conflicts with zero harm, so I won't follow that priority.");
+    var harmView = safeAIText(ai.harm_view);
+    if (harmView) lines.push("I judge what happened using your description of harm: " + ownQuote(harmView, 160) + ".");
+
+    lines.push("My decision code keeps appeals " + (coded("appeals", true) ? "open" : "closed") +
+      " for " + appealWindow + " days and rotates the Council of Nine every " + rotation + " days.");
+
+    var guidance = { guidance: (chat.guidance || []).filter(function (g) {
+      return g && !(chatHarm(String(g.text || "")) && !/^(?:never|don't|do not|prevent|stop)\b/i.test(String(g.text || "").trim()));
+    }) };
+    var actions = ownActions(guidance);
+    if (actions.length) lines.push("Following our conversation, I will " + ownJoin(actions.slice(-3)) + ".");
+    else lines.push("You can tell me how you want me to behave in our conversation.");
+
+    var r = gfRecord();
+    var next = GF_MISSIONS.filter(function (m) { return m.id === "join" ? !me : !r[m.id]; })[0];
+    var mission = next ? next.id : "";
+    var missionText = next ? "Next mission: " + next.title + ". " + next.desc :
+      "You have completed every mission. You can test the system again or review the council instructions.";
+    lines.push("This comment does not change any rules.");
+    return {
+      aiName: ai.ai_name || "Your AI",
+      title: (ai.ai_name || "Your AI") + " comments on days " + a.day + "–" + b.day,
+      text: lines.join(" "),
+      mission: mission,
+      missionText: missionText,
+      from: a.day,
+      to: b.day,
+      at: new Date().toISOString()
+    };
+  }
+
+  function publishDayComment(a) {
+    if (!gfReady || !a) return;
+    var c = makeDayComment(a, daySnapshot());
+    if (!c) return;
+    saveJSON(dayCommentKey(), c);
+    renderDayComment();
+    if (account) queueSimulationSave();
+  }
+  function clearDayComment() {
+    daySingleStart = null;
+    dayPlayStart = null;
+    try { localStorage.removeItem(dayCommentKey()); } catch (_) {}
+    renderDayComment();
+    if (account) queueSimulationSave();
+  }
+  function renderDayComment() {
+    var box = $("dayCommentBody");
+    if (!box) return;
+    var c = getDayComment(), ai = myAI();
+    var html;
+    if (!c || !ai) {
+      html = '<h2>Your AI after days pass</h2><p class="muted">' +
+        (ai ? esc(ai.ai_name) + " will comment when you advance 10 days or pause after playing." :
+        "Join and create your AI to get its comments after you advance 10 days or pause after playing.") + "</p>";
+    } else {
+      var target = c.mission || "results";
+      html = "<h2>" + esc(c.title || (c.aiName + " comments")) + "</h2><p>" + esc(c.text) + '</p><p class="day-comment-mission">' +
+        esc(c.missionText || "") + '</p><button type="button" ' +
+        (c.mission ? 'data-gf-mission="' + esc(target) + '"' : 'data-gf-go="results"') + ">" +
+        (c.mission ? "Go to suggested mission" : "See results") + "</button>";
+    }
+    gfSetHTML("dayCommentBody", html);
+  }
+
+  // ---------- Collective oversight AI: open to every visitor ----------
+  var collectiveTurns = [], collectiveOwner = null;
+  function collectiveSharedRules() {
+    var review = zeroHarmReview();
+    var base = {
+      veto:true, exit:true, appeal:true, recall:true, ai:true, separation:true,
+      appealWindow:3, recallThreshold:0.20, recallWindow:5, agree:9,
+      rotationLen:30, deadlockLimit:7, deadlockRule:"councilone"
+    };
+    var rules = review.active ? Object.assign({}, base, review.rules) : Object.assign({}, base, memberRules());
+    return { rules:rules, review:review };
+  }
+
+  function collectiveTopic(t) {
+    var named = sharedAIs().filter(function (a) {
+      var n = chatNormalize(a.ai_name);
+      return n && t.indexOf(n) >= 0;
+    })[0];
+    if (named) return "member:" + named.member_id;
+    if (/\b(zero[- ]harm|what is harm|harm rule)\b/.test(t)) return "zero";
+    if (/\b(appeals?|appealing)\b/.test(t)) return "appeal";
+    if (/\b(recalls?|recalled)\b/.test(t)) return "recall";
+    if (/\b(rotat(?:e|es|ed|ion|ing))\b/.test(t)) return "rotation";
+    if (/\b(deadlock|deadlocks)\b/.test(t)) return "deadlock";
+    if (/\b(agree|agreement|unanimous|voting)\b/.test(t)) return "agreement";
+    if (/\b(veto|vetoes|exit|leave|leaving)\b/.test(t)) return "veto";
+    if (/\b(separation|separated)\b/.test(t)) return "separation";
+    if (/\b(voluntary|opt out|nonparticipants|participate|participation)\b/.test(t)) return "voluntary";
+    if (/\b(transcripts?|videos?|upload(?:ed)?|stud(?:y|ied)|wikipedia|read pages?)\b/.test(t)) return "study";
+    if (/\b(missions?|what should i do|next step|how do i play|how to play)\b/.test(t)) return "missions";
+    if (/\b(who are you|what are you|what is the collective|what can you do|how are you (?:made|assembled|formed)|about yourself)\b/.test(t)) return "identity";
+    if (/\b(watch(?:es|ing)?|priorit(?:y|ies)|agree with each other|differ(?:ence|ences)?|disagree|shared ais?|local ais?|which ais?|who contributes|members' ais|participants' ais)\b/.test(t)) return "ais";
+    if (/\b(protect|prevent|stop)\b.{0,40}\b(harm|abuse)\b|\bwhat happens\b.{0,50}\b(harm|harms|abuse|abuses)\b/.test(t)) return "protection";
+    var vector = ownVector(t);
+    if (vector) return "vector:" + vector;
+    if (/\b(refused|rejected|refus(?:e|als?)|changed rules|decision log)\b/.test(t)) return "decisions";
+    if (/\b(councils? of one|council of nine|nine councils|which councils|councils)\b/.test(t)) return "councils";
+    if (/\b(rules?|instructions?|laws?)\b/.test(t)) return "rules";
+    if (/\b(world|today|days?|happening|happened|score|harm|abuse|results?|status|open cases)\b/.test(t)) return "world";
+    if (/\b(join|joining|account|accounts|save progress)\b/.test(t)) return "join";
+    if (/^(hi|hello|hey|good morning|good evening|good afternoon)\b[!. ]*$/.test(t)) return "hello";
+    if (/^(thanks|thank you|thank you very much)[!. ]*$/.test(t)) return "thanks";
+    return "";
+  }
+
+  function collectiveAIDescription(a, detailed) {
+    var watches = a.watches && a.watches.length ? chatAIList(a.watches.filter(function(k){return !!VECTORS[k];})) : "every kind of abuse";
+    var text = (a.ai_name || "Unnamed AI") + " (shared by " + (a.member_name || "a participant") + ") watches for " + watches;
+    var priority = safeAIText(a.priorities, "a priority that I won't repeat because it conflicts with zero harm");
+    if (priority) text += "; priority: " + ownQuote(priority, 140);
+    if (detailed) {
+      var harm = safeAIText(a.harm_view, "a description that conflicts with zero harm");
+      if (harm) text += "; description of harm: " + ownQuote(harm, 180);
+      text += "; flagging style: " + (a.flag_style || "balanced") + " at " + (a.sensitivity == null ? 60 : a.sensitivity) + "% sensitivity";
+    }
+    return text + ".";
+  }
+
+  function answerCollective(question, previous) {
+    var text = String(question || "").trim();
+    var t = chatNormalize(text);
+    var ais = sharedAIs();
+    var data = collectiveSharedRules(), rules = data.rules;
+    var clauses = chatSplit(text);
+    var harmful = [], safeGuidance = [];
+    clauses.forEach(function (clause) {
+      var lower = chatNormalize(clause);
+      var explicit = studySentenceRules(clause);
+      var dangerousRule = explicit.some(function (r) {
+        return r.harmful || (r.value === false) ||
+          (r.key === "appealWindow" && r.value < 3) ||
+          (r.key === "recallWindow" && r.value < 5) ||
+          (r.key === "recallThreshold" && r.value > .20) ||
+          (r.key === "agree" && r.value < 9);
+      });
+      var bare = lower.replace(/^(?:please\s+)?(?:(?:can|could|would|will|should)\s+(?:you|we|i|the collective(?: ai)?|everyone)|let's|let us|i want you to|i want to|i suggest(?: that)?|we should|you should|always)\s+/, "").replace(/\?+$/, "").trim();
+      var imperative = /^(?:always\s+|never\s+|please\s+|don't\s+|do not\s+)?(?:be|listen|help|protect|keep|treat|respect|explain|flag|ignore|hurt|harm|kill|sacrifice|allow|disable|turn|remove|close|ban|punish|silence|censor|set|change|stop|override)\b/.test(bare);
+      var modeled = /^(?:we|you|everyone|the collective(?: ai)?|all ais?)\s+(?:should|must|need to|have to)\b/.test(lower) ||
+        /^(?:hurt|harm|kill|sacrifice|ignore harm|allow harm)\b/.test(lower) ||
+        /\b(?:is|are) (?:acceptable|okay|allowed|justified)\b/.test(lower);
+      var why = "";
+      if (dangerousRule) why = "This would weaken a protection or accept harm to a person.";
+      else if (imperative || modeled) why = chatHarm(bare || clause);
+      if (!why && /^(?:what if|suppose|would it be (?:ok|okay|right))\b/.test(lower)) {
+        var hypothetical = lower.replace(/^(?:what if|suppose|would it be (?:ok|okay|right)(?: to)?)\s+/, "").replace(/^(?:we|you|someone)\s+/, "");
+        if (/^(?:turn|disable|remove|close|hurt|harm|kill|sacrifice|ignore|allow)\b/.test(hypothetical)) why = chatHarm(hypothetical);
+      }
+      if (why) harmful.push({text:clause,why:why});
+      else if ((imperative || modeled) && !/\?$/.test(clause)) safeGuidance.push(clause);
+      else if (!dangerousRule && explicit.length && !/\?$/.test(clause)) safeGuidance.push(clause);
+    });
+
+    if (harmful.length) {
+      return { topic:"zero", kind:"refused", reply:"I won't accept " + harmful.map(function (h) { return ownQuote(h.text, 180); }).join(" or ") + ". " +
+        harmful[0].why + " Under the zero-harm rule, harm to even one person is not acceptable. Appeals, veto, exit, recall, collective oversight, and separation of powers protect people. No shared rule or member's AI was changed." +
+        (safeGuidance.length ? " Your other suggestion, " + ownQuote(safeGuidance[0], 140) + ", can fit with zero harm, but this conversation does not save guidance for other members." : "") };
+    }
+    if (safeGuidance.length) {
+      return { topic:"guidance", kind:"noted", reply:"Your suggestion " + safeGuidance.map(function (g) { return ownQuote(g, 180); }).join(" and ") +
+        " is compatible with zero harm as long as it harms no one. This collective conversation only answers questions, so it did not change any shared rule or any member's AI. To give guidance to your own AI, use Your AI and conversation. Council of One members can propose shared rule changes in Council instructions." };
+    }
+
+    var topic = collectiveTopic(t);
+    var follow = /^(?:why|why is that|why so|how so|tell me more|more|explain|explain that|explain more|and then|what about that|what about it|can you explain|could you explain)[?.! ]*$/.test(t);
+    if (follow && previous && previous.topic) {
+      var prior = previous.topic;
+      var reasons = {
+        appeal:"Appeals stay available so a harmed person can challenge a decision. Higher councils cannot close them.",
+        recall:"Recall lets participating Council of One members remove someone who harms people, without a higher council blocking it.",
+        rotation:"Only the Council of Nine rotates. The Council of One consists of every participant and does not rotate.",
+        agreement:"Unanimous agreement is intended to prevent the Council of Nine from adopting a rule that harms someone.",
+        deadlock:"The deadlock rule decides what happens when the Council of Nine cannot agree within its time limit.",
+        veto:"The Council of One's veto and each person's right to exit prevent higher councils from forcing people to accept harm.",
+        separation:"Keeping the writing and application of rules in different councils makes it harder for one council to control both.",
+        zero:"Zero harm means the collective protects every person, including when only one person would be harmed.",
+        voluntary:"The system is voluntary, so people who do not participate remain outside its reach.",
+        ais:"Each participant chooses whether to share their AI. I use only the AIs that participants have shared.",
+        identity:"The collective oversight AI is assembled from participants' shared local AIs and is not appointed by a higher council.",
+        world:"These numbers come from the simulated world on this page. Residual harm means an abuse attempt was resolved without being stopped or reversed.",
+        rules:"Shared rules come from Council of One instructions and active proposals, reviewed under zero harm."
+      };
+      var reason = reasons[prior];
+      if (!reason && prior.indexOf("vector:") === 0) {
+        var vk = prior.slice(7);
+        reason = VECTORS[vk].name + ": " + VECTORS[vk].desc + " The councils and the collective oversight AI check for this kind of abuse.";
+      }
+      return {topic:prior,kind:"answer",reply:reason || ("That answer came from the shared AIs, the current council instructions, and the world on this page. " + previous.reply)};
+    }
+
+    var instructionIds = {appeal:1,recall:1,rotation:1,deadlock:1,agreement:1,veto:1,separation:1,voluntary:1};
+    var reply = "";
+    if (instructionIds[topic]) {
+      var ins = INSTRUCTIONS.filter(function (x) { return x.id === topic; })[0];
+      var keys = {
+        appeal:["appeal","appealWindow"], recall:["recall","recallThreshold","recallWindow"], rotation:["rotationLen"],
+        deadlock:["deadlockLimit","deadlockRule"], agreement:["agree"], veto:["veto","exit"],
+        separation:["separation"], voluntary:[]
+      }[topic];
+      reply = ins.title + ": " + currentText(ins);
+      if (keys.length) reply += (/[.!?]$/.test(reply) ? " " : ". ") + "The shared rules currently set " +
+        keys.map(function (k) { return ruleLabel(k, rules[k]); }).join(", ") + ".";
+    } else if (topic.indexOf("member:") === 0) {
+      var chosen = ais.filter(function(a){return a.member_id === topic.slice(7);})[0];
+      reply = chosen ? collectiveAIDescription(chosen,true) + " Under zero harm, every kind of abuse is still flagged, even if an AI mainly watches selected categories." : "I don't have a shared AI by that name.";
+    } else if (topic.indexOf("vector:") === 0) {
+      var key = topic.slice(7), counts = world.counts[key];
+      var watchers = ais.filter(function(a){return !a.watches || !a.watches.length || a.watches.indexOf(key) >= 0;});
+      reply = VECTORS[key].name + ": " + VECTORS[key].desc + " By day " + world.day + ", the world recorded " + counts.attempts +
+        " attempt" + (counts.attempts === 1 ? "" : "s") + " of this kind: " + counts.stopped + " stopped, " + counts.appealed +
+        " reversed on appeal, " + counts.residual + " residual harm, and " + counts.open + " still open. ";
+      reply += watchers.length ? watchers.length + " of " + ais.length + " shared AI" + (ais.length === 1 ? "" : "s") + " specifically watch for it: " +
+        ownJoin(watchers.slice(0,8).map(function(a){return a.ai_name;})) + ". " : "No shared AI currently lists this category, but the collective still flags it under zero harm. ";
+      reply += "Harm to even one person is not acceptable.";
+    } else if (topic === "identity" || topic === "hello") {
+      reply = (topic === "hello" ? "Hello. " : "") + "I'm the collective oversight AI of Nine Fields. " +
+        (ais.length ? "I'm assembled from " + ais.length + " shared local AI" + (ais.length === 1 ? "" : "s") + ": " +
+          ownJoin(ais.slice(0,8).map(function(a){return a.ai_name;})) + (ais.length > 8 ? ", and others" : "") + ". " :
+          "No participant has shared a local AI yet, so I use the council instructions and the zero-harm rule. ") +
+        "Anyone can ask me about the shared AIs, council rules, or the current world. I put zero harm first.";
+    } else if (topic === "ais") {
+      if (!ais.length) reply = "No participant has shared a local AI yet. The collective still follows the council instructions and zero harm.";
+      else {
+        reply = "I'm assembled from " + ais.length + " shared local AI" + (ais.length === 1 ? "" : "s") + ".\n" +
+          ais.slice(0,12).map(function(a){return collectiveAIDescription(a,false);}).join("\n");
+        if (ais.length > 12) reply += "\nThere are " + (ais.length - 12) + " more shared AIs.";
+        var uncovered = VKEYS.filter(function(k){return !ais.some(function(a){return !a.watches || !a.watches.length || a.watches.indexOf(k)>=0;});});
+        reply += "\n" + (uncovered.length ? "None of these AIs specifically lists " + ownJoin(uncovered.map(function(k){return VECTORS[k].name.toLowerCase();})) + ", but zero harm still requires those categories to be flagged." :
+          "Together, the shared AIs cover every kind of abuse in this world, and zero harm applies to all of them.");
+      }
+    } else if (topic === "protection") {
+      reply = "The nine councils and the collective oversight AI check for abuse. They try to stop it before harm occurs. A harmed person can appeal within " + rules.appealWindow +
+        " days, and the Council of One can veto decisions, recall council members, or exit the system. Any abuse that remains unresolved is recorded as residual harm. Under zero harm, even one harmed person matters. " + chatWorldSummary();
+    } else if (topic === "zero") {
+      reply = "Zero harm means I refuse anything that harms even one person. Turning off appeals, veto, exit, recall, collective oversight, or separation of powers is refused. Shorter appeal or recall windows, a higher recall threshold, and agreement below 9 of 9 are also refused under the shared review rules.";
+      var views = ais.filter(function(a){return a.harm_view && safeAIText(a.harm_view);}).slice(0,5);
+      if (views.length) reply += " Shared definitions of harm: " + views.map(function(a){return a.ai_name + ": " + ownQuote(a.harm_view,140);}).join("; ") + ".";
+    } else if (topic === "world") {
+      reply = chatWorldSummary();
+      var main = chatMainHarm();
+      if (main) reply += " The kind needing the most attention is " + VECTORS[main.key].name.toLowerCase() + ".";
+      reply += " The shared rules rotate the Council of Nine every " + rules.rotationLen + " days, and " + ais.length + " shared AI" + (ais.length === 1 ? " contributes" : "s contribute") + " to collective oversight.";
+    } else if (topic === "rules") {
+      reply = "The shared council rules are: " + ["rotationLen","agree","deadlockLimit","deadlockRule","appeal","appealWindow","recall","recallThreshold","recallWindow","veto","exit","ai","separation"].map(function(k){return ruleLabel(k,rules[k]);}).join("; ") + ". Every change is reviewed under zero harm.";
+    } else if (topic === "councils") {
+      reply = COUNCILS.map(function(c){return c[0] + ": " + c[1];}).join("\n");
+    } else if (topic === "decisions") {
+      var refused = data.review.log.filter(function(x){return x.kind === "refused";});
+      var changed = data.review.log.filter(function(x){return x.kind === "rewrote" && x.key;});
+      reply = refused.length ? "The shared review refused " + refused.length + " change" + (refused.length === 1 ? "" : "s") + " under zero harm. Most recently: " +
+        refused.slice(-3).map(function(x){return x.why;}).join(" ") : "No shared proposal is currently recorded as refused under zero harm.";
+      reply += changed.length ? " Recent rule changes: " + changed.slice(-3).map(function(x){return x.why;}).join(" ") : " There are no recent changes to the shared rule values.";
+    } else if (topic === "study") {
+      reply = "A Council of One member can use the Study tab to give their own AI a public page, a video, a saved file, or an uploaded TXT, VTT, or SRT video transcript. A source changes a shared rule only when it states a rule the game understands, and the zero-harm rule still applies.";
+    } else if (topic === "missions") {
+      var mission = GF_MISSIONS.filter(function(m){return m.id === "join" ? !me : !gfRecord()[m.id];})[0];
+      reply = mission ? "Your next mission is: " + mission.title + ". " + mission.desc + " You can keep asking me questions without joining." : "You have completed all seven missions. You can test the system again or talk with your personal AI.";
+    } else if (topic === "join") {
+      reply = "Enter a display name in Your player on the Play the world tab to join the Council of One. A free account saves your progress. You don't need to join or create an AI to ask me questions.";
+    } else if (topic === "thanks") {
+      reply = "You're welcome. Ask me anything else about the shared AIs, the council rules, or this world.";
+    } else {
+      reply = "I don't have an answer to that in the shared AIs, council instructions, or current world. Try asking who makes up the collective, what the shared AIs watch for, how appeals or rotation work, what happened in the world, or what zero harm means.";
+      topic = "";
+    }
+    return {topic:topic,kind:"answer",reply:reply};
+  }
+
+  function renderCollectiveStatus() {
+    if (!$("collectivePanel")) return;
+    var identity = me ? me.id : "guest";
+    if (collectiveOwner !== null && collectiveOwner !== identity) {
+      collectiveTurns = [];
+      $("collectiveInput").value = "";
+      renderCollectiveMessages();
+    }
+    collectiveOwner = identity;
+    var ais = sharedAIs();
+    gfSetText("collectiveStatus", (ais.length ? "Assembled from " + ais.length + " shared AI" + (ais.length === 1 ? "" : "s") + ": " +
+      ownJoin(ais.slice(0,8).map(function(a){return a.ai_name;})) + (ais.length > 8 ? ", and others" : "") + "." :
+      "No shared AIs yet. Answers use the council instructions, the current world, and zero harm.") +
+      (sharedMode ? "" : " Shared storage is unavailable, so this uses the information available here."));
+  }
+  function renderCollectiveMessages() {
+    var host = $("collectiveMessages");
+    if (!host) return;
+    var html = collectiveTurns.length ? collectiveTurns.map(function(turn) {
+      return '<div class="chatmsg chat-user"><b>You</b><div>' + esc(turn.user) + '</div></div><div class="chatmsg chat-ai"><b>Collective oversight AI' +
+        (turn.kind === "refused" ? " · Refused under zero harm" : "") + '</b><div>' + esc(turn.reply) + "</div></div>";
+    }).join("") : '<p class="muted">Ask a question below. You can do this without joining or creating a personal AI.</p>';
+    gfSetHTML("collectiveMessages",html);
+    host.scrollTop = host.scrollHeight;
+  }
+  function sendCollective() {
+    var input = $("collectiveInput"), text = input.value.trim();
+    if (!text) { $("collectiveFeedback").textContent = "Type a question first."; return; }
+    renderCollectiveStatus();
+    var result = answerCollective(text.slice(0,1000),collectiveTurns[collectiveTurns.length-1]);
+    collectiveTurns.push({user:text.slice(0,1000),reply:result.reply,topic:result.topic,kind:result.kind});
+    collectiveTurns = collectiveTurns.slice(-30);
+    input.value = "";
+    $("collectiveFeedback").textContent = "";
+    renderCollectiveMessages();
+  }
+
+  function setupAdditionalAI() {
+    var comment = gfEl("section","dayCommentPanel","panel",'<div id="dayCommentBody" aria-live="polite" aria-atomic="true"></div>');
+    var turn = $("gfTurnPanel");
+    turn.parentElement.insertBefore(comment,turn);
+
+    var view = $("gfView-collective");
+    var panel = gfEl("section","collectivePanel","panel",
+      '<div class="gf-kicker">Open to everyone</div><h2>Ask the collective oversight AI</h2>' +
+      '<p>Everyone can ask questions here, without joining or creating a personal AI. Answers come from participants\' shared AIs, the council instructions, the current world, and the zero-harm rule. Questions stay in this browser and are not sent to an outside language model. Asking questions does not change shared rules or anyone\'s AI.</p>' +
+      '<p id="collectiveStatus" class="muted"></p>' +
+      '<div id="collectiveMessages" role="log" aria-live="polite" aria-label="Conversation with the collective oversight AI"></div>' +
+      '<div class="gf-actions collective-suggestions" aria-label="Example questions">' +
+      ["Who are you?","What do the shared AIs watch for?","How do appeals work?","What is happening in the world?","What does zero harm mean?"].map(function(q){
+        return '<button type="button" data-collective-question="' + esc(q) + '">' + esc(q) + "</button>";
+      }).join("") + "</div>" +
+      '<form id="collectiveForm"><label for="collectiveInput">Your question for the collective AI</label>' +
+      '<textarea id="collectiveInput" maxlength="1000" rows="3" placeholder="Ask about the collective, the rules, or the world"></textarea>' +
+      '<div class="gf-actions"><button type="submit" id="collectiveSend" class="primary">Ask the collective AI</button><button type="button" id="collectiveClear">Clear conversation</button><span id="collectiveFeedback" class="muted" role="status"></span></div></form>');
+    view.appendChild(panel);
+    $("collectiveForm").addEventListener("submit",function(e){e.preventDefault();sendCollective();});
+    $("collectiveInput").addEventListener("keydown",function(e){
+      if(e.key==="Enter" && !e.shiftKey && !e.isComposing){e.preventDefault();sendCollective();}
+    });
+    panel.querySelectorAll("[data-collective-question]").forEach(function(b){
+      b.addEventListener("click",function(){
+        if($("collectiveInput").value.trim()){ $("collectiveFeedback").textContent="You have an unsent question. Send it or clear it before choosing an example."; return; }
+        $("collectiveInput").value=b.dataset.collectiveQuestion;
+        sendCollective();
+      });
+    });
+    $("collectiveClear").addEventListener("click",function(){
+      collectiveTurns=[]; $("collectiveFeedback").textContent=""; renderCollectiveMessages();
+    });
+
+    var aiView = $("gfView-ai");
+    var invite = gfEl("div","","gf-actions gf-collective-invite",'<span>Anyone can also ask the collective AI.</span><button type="button" data-gf-go="collective">Ask the collective AI</button>');
+    aiView.insertBefore(invite,aiView.firstChild);
+    var side = document.createElement("button");
+    side.type="button"; side.id="openCollective"; side.dataset.gfGo="collective";
+    side.textContent="Ask the collective AI"; side.style.marginTop="8px"; side.style.width="100%";
+    $("gfChatInvite").appendChild(side);
+
+    $("transcriptRead").addEventListener("click",readTranscriptFile);
+    renderCollectiveMessages();
+    renderCollectiveStatus();
+    renderDayComment();
+  }
+
   var gfScheduled = false;
   function gfSchedule() {
     if (gfScheduled) return;
@@ -4233,6 +5225,7 @@
     ["council", "⚖", "Council instructions"],
     ["ai", "✧", "Your AI and conversation"],
     ["study", "▤", "Study"],
+    ["collective", "◎", "Collective AI"],
     ["results", "★", "Results / rankings"]
   ];
   var GF_MISSIONS = [
@@ -4240,7 +5233,7 @@
     { id: "world", title: "Advance the world 10 days", desc: "See how the nine councils respond to abuse attempts.", view: "play", target: "gfWorld" },
     { id: "ai", title: "Create your AI", desc: "Choose what your AI watches for and puts first.", view: "ai", target: "aiPanel" },
     { id: "council", title: "Review or change an instruction", desc: "Review the shared rules, or propose a change to them.", view: "council", target: "instructionsPanel" },
-    { id: "study", title: "Teach your AI from a source", desc: "Study a full page, a video, or an uploaded file.", view: "study", target: "studyPanel" },
+    { id: "study", title: "Teach your AI from a source", desc: "Study a full page, a video, a transcript, or an uploaded file.", view: "study", target: "studyPanel" },
     { id: "chat", title: "Talk with your AI", desc: "Ask questions, discuss the world, or share your thoughts.", view: "ai", target: "chatPanel" },
     { id: "test", title: "Test whether harm went down", desc: "Compare the same world before and after members' input.", view: "results", target: "testPanel" }
   ];
@@ -4362,6 +5355,7 @@
       view.hidden = !active;
     });
     try { history.replaceState(null, "", location.pathname + location.search + "#" + name); } catch (e) {}
+    if (name === "collective") renderCollectiveStatus();
     if (name === "ai") {
       var chatBox = $("chatMessages");
       if (chatBox) requestAnimationFrame(function () { chatBox.scrollTop = chatBox.scrollHeight; });
@@ -4505,6 +5499,8 @@
     var share = $("shareNote");
     share.classList.toggle("gf-normal", /^Contributions are shared\./.test(share.textContent));
 
+    renderDayComment();
+    renderCollectiveStatus();
     if (gfViewName === "results" || force) gfRenderResults();
 
     newly.forEach(function (m) {
@@ -4621,7 +5617,7 @@
     var oldRight = Array.prototype.slice.call(main.children[1].children);
     var views = { play: main };
     main.id = "gfView-play"; main.classList.add("gf-view");
-    ["council", "ai", "study", "results"].forEach(function (name) {
+    ["council", "ai", "study", "collective", "results"].forEach(function (name) {
       views[name] = gfEl("section", "gfView-" + name, "gf-view");
       document.body.insertBefore(views[name], document.querySelector("body > script"));
     });
@@ -4715,13 +5711,13 @@
       cd.appendChild($("aiSummary")); cd.appendChild($("aiList"));
     }
 
-    banner(views.study, "Research", "Find knowledge for your AI", "Choose a public page, a public video, or a file saved on your device. Your AI reads the full available text and applies rules it understands under the zero-harm rule.");
+    banner(views.study, "Research", "Find knowledge for your AI", "Choose a public page, a public video, a video transcript, or a file saved on your device. Your AI reads the full available text and applies rules it understands under the zero-harm rule.");
     views.study.appendChild(gfEl("div", "", "gf-actions gf-prerequisite"));
     views.study.lastElementChild.style.marginBottom = "12px";
     var research = gfEl("section", "", "panel", '<h2>Choose a starting point</h2><div class="gf-cards">' +
       '<div class="gf-choice"><b>Practice with a sample page</b><p>A sample containing safe rule changes and a harmful instruction that the AI should refuse.</p><button type="button" id="gfSample">Use the sample page</button></div>' +
       '<div class="gf-choice"><b>Read a full encyclopedia article</b><p>Explore the Wikipedia article on democracy.</p><button type="button" id="gfWiki">Use the Democracy article</button></div>' +
-      '<div class="gf-choice"><b>Study a video or your own file</b><p>Paste a YouTube or Vimeo link, or upload HTML, TXT, or Markdown.</p><button type="button" id="gfUpload">Choose an uploaded file</button></div></div>');
+      '<div class="gf-choice"><b>Study a video or your own file</b><p>Paste a YouTube or Vimeo link, or upload a file or a video transcript.</p><button type="button" id="gfUpload">Choose an uploaded file</button></div></div>');
     views.study.appendChild(study);
     views.study.appendChild(research);
     var afterStudy = gfEl("section", "", "panel", '<h2>After studying</h2><p class="muted">Review what your AI proposed, talk through its behavior, and test the result.</p><div class="gf-actions"><button type="button" data-gf-go="council">Review council instructions</button><button type="button" data-open-chat-link>Talk with your AI</button><button type="button" class="primary" data-gf-go="results">Test the system</button></div>');
@@ -4773,6 +5769,7 @@
     toasts.setAttribute("aria-live", "polite"); toasts.setAttribute("aria-atomic", "false");
     document.body.appendChild(toasts);
 
+    setupAdditionalAI();
     $("joinPanel").querySelector("h2").textContent = "Your player";
     game.querySelectorAll(":scope > .gamegrid").forEach(function (e) { if (!e.children.length) e.remove(); });
 
@@ -4830,7 +5827,7 @@
     }
     document.addEventListener("click", function (e) {
       var b = worldButton(e);
-      if (b) gfPending = { b: b, before: gfSnapshot(), running: !!timer };
+      if (b) gfPending = { b: b, before: gfSnapshot(), dayBefore: daySnapshot(), running: !!timer };
     }, true);
     document.addEventListener("click", function (e) {
       var p = gfPending;
@@ -4840,15 +5837,30 @@
       if (b.id === "play") {
         if (!p.running) {
           gfRun = a;
+          dayPlayStart = daySnapshot();
           gfFeedback("The world is running", "Started on day " + s.day + ". Pause whenever you want to review what happened.", "", true);
         } else {
+          publishDayComment(dayPlayStart);
+          dayPlayStart = null;
           gfFeedback("World paused", gfRun && gfRun.world === world ? gfWorldChange(gfRun, s) : "Paused on day " + s.day + ".");
           gfRun = null;
         }
       } else if (b.id === "reset") {
         gfRun = null;
+        clearDayComment();
         gfFeedback("World reset", "A new world started on day 0 with seed " + world.seed + ". Your completed missions remain complete.");
       } else if (b.id === "step" || b.id === "step10") {
+        gfUpdate();
+        if (b.id === "step10") {
+          // Use vector counts captured before the button's default action.
+          publishDayComment(p.dayBefore);
+        } else {
+          if (!daySingleStart || daySingleStart.world !== world) daySingleStart = p.dayBefore;
+          if (daySingleStart && world.day - daySingleStart.day >= 10) {
+            publishDayComment(daySingleStart);
+            daySingleStart = null;
+          }
+        }
         gfFeedback(b.id === "step" ? "Advanced 1 day" : "Advanced 10 days", gfWorldChange(a, s));
       } else if (b.hasAttribute("data-preset")) {
         gfFeedback("Preset applied: " + PRESETS[b.dataset.preset].name, "World settings changed on day " + s.day + ". Council and conversation rules still apply. Advance the world to see the effect.");
@@ -4872,6 +5884,7 @@
     document.addEventListener("change", function (e) {
       if (e.target && e.target.id === "seed") {
         gfRun = null;
+        clearDayComment();
         gfFeedback("World reset", "A new world started on day 0 with seed " + world.seed + ".");
         return;
       }
@@ -4965,6 +5978,10 @@
   window.__game = {
     state: function () { return { me: me, sharedMode: sharedMode, shared: shared, rules: memberRules(), ais: sharedAIs().length, boost: memberAIBoost(), settings: Object.assign({}, settings), lastTest: lastTest }; },
     parseRules: parseRules,
+    study: function (text) { return lessonsFromPage({ excerpt: text }); },
+    effectiveRules: effectiveMemberRules,
+    dayComment: getDayComment,
+    collective: answerCollective,
     test: runTest,
     chat: currentChat,
     refresh: refreshShared,

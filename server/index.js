@@ -2,6 +2,7 @@
 // in the separate "nine_fields" database. It never touches the SIZES database.
 const http = require("http");
 const { Pool } = require("pg");
+const { studyProposalRules } = require("./study-rules");
 
 const PORT = process.env.PORT || 10000;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
@@ -47,11 +48,21 @@ function limited(req) {
 async function state() {
   const [m, p, a, t] = await Promise.all([
     pool.query("select id, name, joined_at from members order by joined_at asc limit 500"),
-    pool.query("select id, member_id, member_name, instruction_id, text, rule_key, rule_value, created_at from proposals order by id asc limit 1000"),
+    pool.query("select id, member_id, member_name, instruction_id, text, rule_key, rule_value, created_at, ignored, ignored_reason from proposals order by id asc limit 1000"),
     pool.query("select member_id, member_name, ai_name, watches, harm_view, priorities, flag_style, sensitivity, share, updated_at from ais order by updated_at asc limit 500"),
     pool.query("select id, member_name, summary, created_at from tests order by id desc limit 20"),
   ]);
-  return { members: m.rows, proposals: p.rows, ais: a.rows, tests: t.rows };
+  const active = [], ignoredProposals = [];
+  p.rows.forEach((proposal) => {
+    const studied = studyProposalRules(proposal);
+    if (proposal.ignored) {
+      ignoredProposals.push(proposal);
+    } else if (studied && !studied.harmful && !studied.rules.length) {
+      // Preserve legacy records, including ones submitted by an older open page.
+      ignoredProposals.push(Object.assign({}, proposal, { ignored: true, ignored_reason: "This sentence does not state a rule for Nine Fields. It is kept as history and does not change shared rules." }));
+    } else active.push(proposal);
+  });
+  return { members: m.rows, proposals: active, ignoredProposals: ignoredProposals, ais: a.rows, tests: t.rows };
 }
 
 
@@ -687,6 +698,19 @@ function cleanProgress(p) {
     const s = p.lastStudy;
     out.lastStudy = { url: clean(s.url, 2000), title: clean(s.title, 300), summary: clean(s.summary, 1500), message: clean(s.message, 600), actions: Array.isArray(s.actions) ? s.actions.slice(0, 12).map((a) => clean(a, 600)) : [], at: clean(s.at, 40) };
   }
+  if (p.dayComment !== undefined) {
+    const c = p.dayComment;
+    if (c === null) out.dayComment = null;
+    else if (c && typeof c === "object" && !Array.isArray(c)) {
+      out.dayComment = {
+        aiName: clean(c.aiName, 60), title: clean(c.title, 160), text: clean(c.text, 4000),
+        mission: ["join","world","ai","council","study","chat","test",""].includes(c.mission) ? c.mission : "",
+        missionText: clean(c.missionText, 500),
+        from: Number.isInteger(c.from) ? c.from : 0, to: Number.isInteger(c.to) ? c.to : 0,
+        at: clean(c.at, 40)
+      };
+    }
+  }
   if (p.missions && typeof p.missions === "object" && !Array.isArray(p.missions)) {
     out.missions = {};
     for (const k of ["join", "world", "ai", "council", "study", "chat", "test"]) if (p.missions[k] === true) out.missions[k] = true;
@@ -696,7 +720,7 @@ function cleanProgress(p) {
 async function accountView(a) {
   const [m, p, ai] = await Promise.all([
     pool.query("select id, name, joined_at from members where id = $1", [a.member_id]),
-    pool.query("select id, member_id, member_name, instruction_id, text, rule_key, rule_value, created_at from proposals where member_id = $1 or member_id = $2 order by id asc", [a.member_id, a.member_id]),
+    pool.query("select id, member_id, member_name, instruction_id, text, rule_key, rule_value, created_at, ignored, ignored_reason from proposals where member_id = $1 or member_id = $2 order by id asc", [a.member_id, a.member_id]),
     pool.query("select member_id, member_name, ai_name, watches, harm_view, priorities, flag_style, sensitivity, share, updated_at from ais where member_id = $1", [a.member_id]),
   ]);
   // Study proposals are written by the member's AI under the member id, so member_id covers them.
@@ -838,6 +862,11 @@ const server = http.createServer(async (req, res) => {
       const memberId = b.memberId, memberName = clean(b.memberName, 40);
       const instructionId = clean(b.instructionId, 40), text = clean(b.text, 1200);
       if (!idOk(memberId) || !memberName || !/^[a-z0-9_-]{1,40}$/.test(instructionId) || !text) return send(res, 400, { error: "Missing proposal fields." });
+      const studied = studyProposalRules({ text: text, instruction_id: instructionId });
+      const isStudy = b.fromStudy === true || (b.fromStudy !== false && / \(AI of /.test(memberName));
+      if (isStudy && (!studied || (!studied.harmful && !studied.rules.length))) {
+        return send(res, 422, { error: "This sentence does not state a rule the game understands. Nothing was changed." });
+      }
       let ruleKey = b.ruleKey == null ? null : clean(b.ruleKey, 40);
       let ruleValue = b.ruleValue == null ? null : clean(b.ruleValue, 40);
       if (ruleKey && !RULE_KEYS.includes(ruleKey)) { ruleKey = null; ruleValue = null; }
