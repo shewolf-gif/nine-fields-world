@@ -393,7 +393,7 @@
 
   <div class="panel" id="chatPanel">
     <h2 id="chatTitle">Talk with your AI</h2>
-    <p class="muted" style="margin:0 0 6px">Ask questions, discuss the world and the council, or just share what's on your mind. You can also tell your AI how to behave. Safe guidance changes your AI's personal decision code; guidance that could harm even one person is refused or revised under the zero-harm rule.</p>
+    <p class="muted" style="margin:0 0 6px" id="chatIntro">Replies come from your own AI and its rules. Ask questions, discuss the world and the council, or just share what's on your mind. You can also tell your AI how to behave. Safe guidance changes your AI's personal decision code; guidance that could harm even one person is refused or revised under the zero-harm rule.</p>
     <p class="muted" id="chatAvailability" style="margin:0"></p>
     <div id="chatAccess" class="controls" hidden></div>
     <div id="chatMessages" role="log" aria-live="polite" aria-label="Conversation with your AI"></div>
@@ -408,8 +408,7 @@
       <div class="joinrow"><button type="submit" id="chatSend" class="primary">Send</button><span class="muted">Enter to send, Shift+Enter for a new line.</span><span class="muted" id="chatStatus" role="status"></span></div>
     </form>
     <div class="chat-privacy">
-      <label class="chat-toggle"><input type="checkbox" id="chatUseAI" checked> Use a free language model for conversations</label>
-      <p class="muted" id="chatModeNote"></p>
+      <p class="muted" id="chatModeNote">Replies are generated inside the game from your own AI's saved settings, decision code, guidance, studied sources, and zero-harm rule. Conversations are not sent to an outside language model.</p>
     </div>
     <details class="chat-details">
       <summary>Behavior guidance and decision log</summary>
@@ -2896,6 +2895,8 @@
     }
     if (!t) return false;
 
+    if (/^(?:describe yourself|introduce yourself|suppose|imagine|show me|tell me about yourself|explain your (?:decision )?code|explain your (?:priorities|settings|rules|watch list|behavior|behaviour)|show your (?:decision )?code|check your (?:decision )?code|review your (?:decision )?code)\b/.test(t)) return false;
+
     // Conversational requests are not behavior changes.
     if (/^(?:tell me|talk to me|talk with me|let's|lets|let me|help me (?:understand|think|decide)|show me|give me|explain (?:that|this|it|more|the|how|why|what|which|to me)|explain[?!.]*$|describe|go on|continue|summarize|remind me|remember when|remember what)\b/.test(t)) {
       if (!/^(?:tell me)\b/.test(t) || !/\band (?:you should|please)\b/.test(t)) return false;
@@ -2953,7 +2954,7 @@
     var base = "It's day " + s.day + " in Nine Fields, where 72 people live across nine fields.";
     if (!s.attempts) return base + " No abuse attempts have been recorded yet, so we haven't seen how the councils respond.";
     return base + " There have been " + s.attempts + " abuse attempts: " + s.stopped + " stopped, " + s.appealed + " reversed on appeal, " + s.residual + " left as residual harm, and " + s.open + " still open." +
-      (s.outside ? " Another " + s.outside + " are outside the system's reach." : "") +
+      (s.outside ? " Another " + s.outside + (s.outside === 1 ? " is" : " are") + " outside the system's reach." : "") +
       (s.share == null ? "" : " Residual harm is " + s.share.toFixed(1) + "% of resolved attempts, and the future score is " + s.score + ".");
   }
   function chatMainHarm() {
@@ -3220,7 +3221,7 @@
 
     var inherited = false;
     var personalFeeling = /\b(?:i feel|i'm feeling|i am feeling|i'm|i am)\s+(?:so |very |really |a bit )?(?:sad|lonely|upset|angry|frustrated|tired|anxious|stressed|overwhelmed|happy|excited|glad|proud|good|fine)\b|\b(?:bad day|long day|good day|great day)\b/.test(t);
-    if (!personalFeeling && !topic && prev.topic && (follow || t.split(/\s+/).length <= 5 || /^(?:i think|i feel|i'm|i am)\b/.test(t))) {
+    if (!personalFeeling && !topic && prev.topic && (follow || /^(?:i think|i feel|i'm|i am)\b/.test(t))) {
       topic = prev.topic; inherited = true;
     }
     // Explicit references back to an earlier topic.
@@ -3245,6 +3246,7 @@
         if (/^(?:i agree)\b/.test(t)) reply = "I'm glad that makes sense to you. ";
       }
 
+      if (topic.id === "council" && /\bcouncil(?: of)?\s+(?:one|two|three|four|five|six|seven|eight|nine|[1-9])\b/.test(t) && part === "more") part = "intro";
       var content = topic[part](ai, chat, t);
       if (inherited && part === "more" && last && last.reply.indexOf(content) >= 0) {
         content = topic.improve(ai, chat, t);
@@ -3288,7 +3290,7 @@
     return { reply: "Thanks for telling me. You mentioned “" + chatShort(text, 180) + "”. " + (last ? "Earlier in our conversation, you said “" + chatShort(last.user, 120) + "”. " : "") + "What made you think about this, and how would you like it to shape the future of our world?" };
   }
 
-  function answerChat(text, chat, ai) {
+  function generalGameAnswerChat(text, chat, ai) {
     var original = JSON.parse(JSON.stringify(normalizeChat(chat)));
     var next = JSON.parse(JSON.stringify(original));
     var parts = chatSplit(text);
@@ -3397,84 +3399,423 @@
   }
 
 
-  var chatPending = null;
-  function chatUseModel() {
-    return loadJSON("nf_chat_local_only", false) !== true;
-  }
-  function chatModelContext(ai, next) {
-    var turn = next.turns[next.turns.length - 1];
-    var decision = (turn.decisions || []).map(function (d) { return d.kind + ": " + d.text + " — " + d.why; }).join(" ");
-    var test = "";
-    if (lastTest && lastTest.before && lastTest.after) {
-      test = "Latest test: residual harm before " + Number(lastTest.before.share).toFixed(1) + "%, after " + Number(lastTest.after.share).toFixed(1) + "%, score " + lastTest.score + ".";
-    }
-    var context = {
-      ai: "Name: " + (ai.ai_name || "Your AI") + ". Watches: " + chatAIList(ai.watches) + ". Priorities: " + (ai.priorities || "") + ". View of harm: " + (ai.harm_view || "") + ". Style: " + (ai.flag_style || "balanced") + ". Sensitivity: " + (ai.sensitivity == null ? 60 : ai.sensitivity) + "%.",
-      world: chatWorldSummary() + " Current simulation rules: " + RULE_KEYS_CHAT.map(function (k) { return ruleLabel(k, settings[k]); }).join("; ") + ". Participation: " + Math.round(settings.participation * 100) + "%.",
-      instructions: INSTRUCTIONS.map(function (ins) { return ins.title + ": " + currentText(ins); }),
-      guidance: next.guidance.map(function (g) { return g.text; }),
-      study: lastStudy ? ((lastStudy.title || "") + ". " + (lastStudy.summary || "") + " " + (lastStudy.message || "")) : "",
-      tests: test,
-      currentDecision: decision
-    };
-    return context;
-  }
-  var RULE_KEYS_CHAT = ["rotationLen","agree","deadlockLimit","deadlockRule","recall","recallThreshold","recallWindow","appeal","appealWindow","veto","exit","ai","separation"];
 
-  function chatGenerate(text, before, next, ai) {
-    var turn = next.turns[next.turns.length - 1];
-    var hadGuidance = !!turn.guidanceInput;
+  // Personalized local conversation: generated only from this member's in-game AI.
+  function ownQuote(value, n) {
+    var s = chatShort(value, n || 220).replace(/[.]+$/, "");
+    return "“" + s + "”";
+  }
+  function ownSaved(label, value) {
+    if (!value) return "";
+    var text = ownQuote(value, 240);
+    if (chatHarm(String(value)) && /^(?:hurt|harm|kill|ignore|punish|sacrifice|allow|disable|turn off)\b/i.test(String(value).trim())) {
+      return label + " is saved as " + text + ", but that conflicts with zero harm, so I won't act on it.";
+    }
+    return label + ": " + text + ".";
+  }
+  function ownWatches(ai) {
+    return (Array.isArray(ai.watches) ? ai.watches : []).filter(function (k) { return !!VECTORS[k]; });
+  }
+  function ownWatchText(ai) {
+    var w = ownWatches(ai);
+    return w.length ? w.map(function (k) { return VECTORS[k].name.toLowerCase(); }).join(", ") : "every kind of abuse, because you didn't select specific ones";
+  }
+  function ownActions(chat) {
+    var actions = {
+      listen: "listen to the affected person first",
+      kindness: "respond with kindness and respect",
+      privacy: "keep the person's information private unless sharing it is needed to protect someone",
+      explain: "explain my decision and its reason",
+      fair: "apply the same rules to everyone",
+      early: "flag early warning signs",
+      protect: "protect and help the affected person",
+      transparent: "keep an honest record",
+      general: "follow your saved guidance"
+    };
+    var list = [];
+    (chat.guidance || []).forEach(function (g) {
+      var a = g.behavior === "general" ? "follow " + ownQuote(g.text, 120) : actions[g.behavior];
+      if (a && list.indexOf(a) < 0) list.push(a);
+    });
+    return list;
+  }
+  function ownJoin(list) {
+    if (list.length < 2) return list[0] || "";
+    if (list.length === 2) return list[0] + " and " + list[1];
+    return list.slice(0, -1).join(", ") + ", and " + list[list.length - 1];
+  }
+  var OWN_VECTORS = {
+    hiding: /\b(hid|hide|hides|hiding|hidden|conceal\w*|cover(?:ing)? up|bur(?:y|ies|ied)|edit(?:s|ed|ing)? evidence)\b/,
+    favors: /\b(favou?rs?|favou?ritism|bribe\w*|trade support)\b/,
+    capture: /\b(capture\w*|rig(?:ged|ging)? (?:the )?rules)\b/,
+    surveillance: /\b(surveillance|spying|spy|spied|watching people|monitor\w*)\b/,
+    selective: /\b(selective|double standards?|different rules)\b/,
+    diversion: /\b(diversion|divert\w*|steal\w*|stolen|missing resources|food|money)\b/,
+    suppression: /\b(suppress\w*|censor\w*|withh(?:old|eld|olding))\b/,
+    dueprocess: /\b(due process|without review|without a hearing|accused)\b/,
+    emergency: /\b(emergenc\w*)\b/,
+    novel: /\b(novel|unknown (?:kind|type)|new kind)\b/
+  };
+  function ownVector(text) {
+    var t = chatNormalize(text);
+    for (var i = 0; i < VKEYS.length; i++) {
+      var k = VKEYS[i];
+      if (t.indexOf(VECTORS[k].name.toLowerCase()) >= 0 || (OWN_VECTORS[k] && OWN_VECTORS[k].test(t))) return k;
+    }
+    return null;
+  }
+  function ownStudyMatch(text) {
+    if (!lastStudy) return null;
+    var stop = "about after again also and are because been before being can could did does doing for from have here how into is it its just like make more my not of on our should some than that the their them then there these they this those to was we were what when where which who why will with would you your yourself think tell people world".split(" ");
+    var words = (chatNormalize(text).match(/[a-z][a-z'-]{3,}/g) || []).filter(function (w) { return stop.indexOf(w) < 0; });
+    words = words.filter(function (w, i) { return words.indexOf(w) === i; });
+    if (!words.length) return null;
+    var body = String(lastStudy.summary || "");
+    var actions = Array.isArray(lastStudy.actions) ? lastStudy.actions.filter(function (a) { return typeof a === "string"; }).join("\n") : "";
+    var sourceEl = $("studySource"), fullEl = $("studyFullText"), resultEl = $("studyResult");
+    var full = sourceEl && fullEl && resultEl && !resultEl.hidden && (sourceEl.getAttribute("href") === lastStudy.url || sourceEl.textContent === lastStudy.url)
+      ? fullEl.textContent || "" : "";
+    var ownProposals = me ? shared.proposals.filter(function (p) {
+      return p.member_id === me.id && /^After reading /i.test(p.text || "");
+    }).slice(-12) : [];
+    var candidates = (body + "\n" + actions + "\n" + full).split(/(?<=[.!?])\s+|\n+/);
+    ownProposals.forEach(function (p) { candidates.push(p.text); });
+    var best = null;
+    candidates.forEach(function (sentence) {
+      sentence = sentence.trim();
+      if (sentence.length < 15) return;
+      var lower = chatNormalize(sentence), score = 0;
+      words.forEach(function (w) { if (lower.indexOf(w) >= 0) score++; });
+      if (score > 0 && (!best || score > best.score)) best = { score: score, text: chatShort(sentence, 260) };
+    });
+    return best;
+  }
+
+  function ownProfile(ai, chat) {
+    var name = ai.ai_name || "Your AI";
+    return ["I'm " + name + ", your personal AI in Nine Fields.",
+      "I watch for " + ownWatchText(ai) + ".",
+      ai.harm_view ? ownSaved("You defined harm for me as saved here", ai.harm_view).replace("You defined harm for me as saved here:", "My saved definition of harm:") : "",
+      ownSaved("My saved priorities are", ai.priorities),
+      "My flagging style is " + (ai.flag_style || "balanced") + " at " + (ai.sensitivity == null ? 60 : ai.sensitivity) + "% sensitivity.",
+      chat.guidance.length ? "From our conversation, my decision code also says to " + ownJoin(ownActions(chat).slice(-3)) + "." : "You haven't added personal behavior guidance yet.",
+      "Zero harm comes first for every person."
+    ].filter(Boolean).join(" ");
+  }
+
+  function ownDecisions(chat) {
+    var out = [];
+    (chat.turns || []).forEach(function (t) { (t.decisions || []).forEach(function (d) { out.push({ kind: d.kind, text: d.text, why: d.why, at: t.at }); }); });
+    return out;
+  }
+
+  function ownDecisionReply(text, chat, ai) {
+    var t = chatNormalize(text);
+    var decisions = ownDecisions(chat);
+    var kind = /\b(refus\w*|reject\w*)\b/.test(t) ? "refused" : /\brevis\w*\b/.test(t) ? "revised" : /\badopt\w*\b/.test(t) ? "adopted" : "";
+    var matching = decisions.filter(function (d) { return !kind || d.kind === kind; });
+    if (matching.length) {
+      return (ai.ai_name || "Your AI") + "'s recorded decisions from our conversation: " + matching.slice(-4).map(function (d) {
+        return d.kind + " " + ownQuote(d.text, 140) + " — " + chatShort(d.why, 260);
+      }).join(" ");
+    }
+    var review = zeroHarmReview();
+    var entries = review.log.filter(function (x) {
+      return me && (x.who === me.name || String(x.who || "").indexOf((ai.ai_name || "") + " (AI of " + me.name + ")") === 0);
+    }).filter(function (x) { return !kind || x.kind === kind; });
+    if (entries.length) return "The decision log records: " + entries.slice(-3).map(function (x) { return x.kind + " — " + chatShort(x.why, 260); }).join(" ");
+    return "I haven't recorded any " + (kind ? kind + " " : "") + "behavior decisions from our conversation yet.";
+  }
+
+  function ownScenario(text, chat, ai) {
+    var t = chatNormalize(text);
+    var prev = chatPreviousContext(chat.turns || []);
+    var vector = ownVector(t);
+    if (!vector && /\b(that|this|it)\b/.test(t)) {
+      for (var i = chat.turns.length - 1; i >= 0 && i >= chat.turns.length - 3; i--) {
+        vector = ownVector(chat.turns[i].user);
+        if (vector) break;
+      }
+    }
+    var harm = chatHarm(text);
+    // Questions about preventing harm are protective, so they should not be treated as harmful proposals.
+    var harmfulProposal = !!harm && /\b(?:would you|should you|will you|could you|can you|what if|is it okay|is it ok|do you think)\b/.test(t) &&
+      !/\b(?:prevent|reduce|stop|avoid|report)\w*\b/.test(t);
+    var name = ai.ai_name || "Your AI";
+    if (harmfulProposal || /\b(?:turn off|disable|remove)\b.{0,30}\b(?:appeals?|veto|exit|recall)\b/.test(t)) {
+      return "I would refuse that. " + (harm || "Removing a protection could leave a person unable to stop harm.") + " My first decision step is to refuse any action that harms even one person. " +
+        (ai.harm_view ? ownSaved("My saved definition of harm", ai.harm_view) + " " : "") + "I'm not changing my behavior just by discussing this question.";
+    }
+
+    var topic = chatDetectTopic(t);
+    if (!topic && /\b(?:that|this|it)\b/i.test(t)) {
+      for (var q = chat.turns.length - 1; q >= 0; q--) {
+        var earlier = chatDetectTopic(chat.turns[q].user);
+        if (earlier) { topic = earlier; break; }
+      }
+    }
+    if (!topic && !/\b(?:that|this|it)\b/.test(t)) topic = null;
+    var parts = [];
+    if (vector) {
+      var v = VECTORS[vector], c = world.counts[vector] || {};
+      var selected = ownWatches(ai).indexOf(vector) >= 0;
+      parts.push((selected ? "You set me to watch for " + v.name.toLowerCase() + "." : "You didn't specifically select " + v.name.toLowerCase() + ", but under zero harm I still flag it.") + " " + v.desc);
+      parts.push("On day " + world.day + ", this category has " + (c.attempts || 0) + " recorded attempts, " + (c.stopped || 0) + " stopped, and " + (c.residual || 0) + " with residual harm.");
+    } else if (topic) {
+      parts.push("About " + topic.title + ": " + topic.intro(ai, chat, t));
+    } else {
+      parts.push("If that happened, I'd first check the situation against my saved definition of harm and the zero-harm rule.");
+    }
+    if (ai.harm_view) parts.push(ownSaved("I'd compare it with my saved definition of harm", ai.harm_view));
+    var style = ai.flag_style || "balanced";
+    var sensitivity = ai.sensitivity == null ? 60 : ai.sensitivity;
+    if (style === "sensitive") parts.push("With my sensitive flagging style (" + sensitivity + "%), I'd raise an early warning rather than wait for certain evidence.");
+    else if (style === "careful") parts.push("With my careful flagging style (" + sensitivity + "%), I'd check the available evidence, while still raising a warning if someone could be harmed.");
+    else parts.push("I'd check the evidence using my " + style + " flagging style (" + sensitivity + "% sensitivity) and flag possible harm.");
+    var acts = ownActions(chat).slice(-3);
+    parts.push("Then I'd " + ownJoin(acts.length ? acts : ["listen to the affected person", "record what happened", "keep their appeal open"]) + ".");
+    if (ai.priorities) parts.push(ownSaved("Your saved priority for me", ai.priorities));
+    parts.push("If any proposed action harmed even one person, my decision code would refuse it. What would you want me to consider in this situation?");
+    return parts.join(" ");
+  }
+
+  function ownPersonalQuestion(text, original, ai) {
+    var t = chatNormalize(text);
+    var name = ai.ai_name || "Your AI";
+    if (name) {
+      var n = chatNormalize(name);
+      if (t.indexOf(n) === 0 && /^[\s,:]+/.test(t.slice(n.length))) t = t.slice(n.length).replace(/^[\s,:]+/, "");
+    }
+    var turns = original.turns || [], prev = chatPreviousContext(turns);
+
+    if (/\b(?:are you (?:conscious|alive|human|a person|sentient|real|a real ai|an ai|a language model|chatgpt)|do you have feelings|can you feel|what are you)\b/.test(t)) {
+      return "I'm " + name + ", the AI you created inside Nine Fields. My replies come from my saved settings, decision code, adopted guidance, studied sources, and our conversation. I don't have feelings or consciousness, and I'm not a general-purpose language model.";
+    }
+    if (/\b(?:favou?rite|preferred)\b/.test(t) && /\b(?:my|i)\b/.test(t)) {
+      for (var f = turns.length - 1; f >= 0; f--) {
+        if (/\bmy (?:favou?rite|preferred)\b/i.test(turns[f].user) && !/\?\s*$/.test(turns[f].user)) return "Earlier, you told me " + ownQuote(turns[f].user, 220) + ".";
+      }
+    }
+    if (/\b(?:what|which)\b.{0,40}\b(?:did i|have i)\b/.test(t) || /\bearlier i (?:told|said|mentioned)\b/.test(t)) {
+      if (!turns.length) return "We haven't saved any earlier messages in this conversation.";
+      return null;
+    }
+
+    if (/\b(?:what|which)\b.{0,35}\b(?:refused|rejected|adopted|revised|decided)\b|\b(?:your|recent|last|latest) decisions\b|\bdecision log\b|\bdecisions (?:have|did) you\b/.test(t)) {
+      return ownDecisionReply(text, original, ai);
+    }
+    if (/\b(?:your (?:decision )?code|how do you (?:make|reach) (?:a |your )?decisions?|how do you decide|what are your rules|how will you behave|how do you behave)\b/.test(t)) {
+      var review = zeroHarmReview(), a = review.adopted;
+      var rules = chatRulesOf(original);
+      var appeal = rules.appealWindow !== undefined ? rules.appealWindow : a.appealWindow;
+      var rotation = rules.rotationLen !== undefined ? rules.rotationLen : a.rotationLen;
+      return "My decision code first refuses any change that turns off a protection or accepts harm to even one person. " +
+        "The shared decision code currently keeps veto " + chatOn(a.veto) + ", exit " + chatOn(a.exit) + ", and appeals " + chatOn(a.appeal) + ". For this conversation, the appeal window is " + appeal + " days and rotation is " + rotation + " days. " +
+        (original.guidance.length ? "My personal behavior code adds: " + original.guidance.slice(-4).map(function (g) { return ownQuote(g.text, 140); }).join("; ") + "." : "There is no additional personal behavior in my code yet.") +
+        " You can see the full code below this conversation.";
+    }
+    if (/\b(?:what (?:do|would) you (?:consider|define|see|regard)|what (?:counts|is)|what's)\b.{0,20}\b(?:as )?harm\b|\byour (?:definition|view|idea) of harm\b|\bwhat do you think harm\b/.test(t)) {
+      return (ai.harm_view ? ownSaved("My saved definition of harm", ai.harm_view) : "You haven't saved a separate definition of harm for me.") +
+        " Regardless of that setting, I protect every person under zero harm. I watch for " + ownWatchText(ai) + ". Would you change any part of that definition?";
+    }
+    if (/\b(?:your priorit\w*|what (?:do you|you) put first|what matters most to you|what is most important to you|what's most important to you|what do you (?:care about|value)|your goals?)\b/.test(t)) {
+      return (ai.priorities ? ownSaved("My saved priorities", ai.priorities) : "You haven't saved a specific priority for me.") +
+        " I watch for " + ownWatchText(ai) + ". " + (original.guidance.length ? "I've also adopted: " + original.guidance.slice(-3).map(function (g) { return ownQuote(g.text, 130); }).join("; ") + ". " : "") +
+        "Whatever the priority, zero harm remains my first rule.";
+    }
+    if (/\b(?:what (?:are you|do you|did you) (?:watch|watching|look|looking|monitor|monitoring)|what you watch|your watch\w*|your sensitiv\w*|how (?:do|would) you flag|your flag\w*)\b/.test(t)) {
+      var w = ownWatches(ai);
+      var counts = (w.length ? w : VKEYS).map(function (k) { var c = world.counts[k] || {}; return VECTORS[k].name.toLowerCase() + ": " + (c.attempts || 0); });
+      return "As " + name + ", I watch for " + ownWatchText(ai) + ". Other kinds of abuse are still flagged under zero harm. On day " + world.day + ", the recorded attempts in the categories I primarily watch are " + counts.join(", ") + ". My flagging style is " + (ai.flag_style || "balanced") + ", with " + (ai.sensitivity == null ? 60 : ai.sensitivity) + "% sensitivity.";
+    }
+    if (/^(?:who are you|what(?:'s| is) your name|tell me about yourself|describe yourself|introduce yourself|what can you do|how do you work)\b/.test(t)) {
+      return ownProfile(ai, original) + " What would you like to discuss?";
+    }
+    if (/\b(?:what did you (?:read|study|learn)|what have you (?:read|studied|learned)|tell me about (?:what you|the page|the source)|your (?:study|studies|source|reading))\b/.test(t)) {
+      if (!lastStudy) {
+        var studied = me ? shared.proposals.filter(function (p) { return p.member_id === me.id && /^After reading /i.test(p.text || ""); }) : [];
+        return studied.length ? "I don't have a latest study summary saved here, but my recorded study proposals include: " + studied.slice(-3).map(function (p) { return ownQuote(p.text, 220); }).join("; ") + "." :
+          "I don't have a saved studied source yet. You can give me a public page, a video, or a file in the Study tab.";
+      }
+      var acts = (Array.isArray(lastStudy.actions) ? lastStudy.actions : []).filter(function (x) { return typeof x === "string"; });
+      return "I studied " + ownQuote(lastStudy.title || lastStudy.url, 140) + ". " + (lastStudy.summary ? "Its summary says: " + chatShort(lastStudy.summary, 380) + " " : "") +
+        (acts.length ? "My study log says: " + acts.slice(0, 2).map(function (x) { return chatShort(x, 220); }).join(" ") : (lastStudy.message || "")) +
+        " Every proposed change still has to pass zero harm.";
+    }
+    if (/\b(?:what (?:would|will|should) you do|how would you (?:respond|handle|react|act|decide|deal)|what would you do|would you|should you|what if|suppose|imagine)\b/.test(t)) {
+      return ownScenario(text, original, ai);
+    }
+    var detected = chatDetectTopic(t);
+    var vector = ownVector(t);
+    if (vector && !detected) return ownScenario(text, original, ai);
+    return null;
+  }
+
+  function ownPerspective(text, original, ai) {
+    var turns = original.turns || [], last = turns[turns.length - 1];
+    var t = chatNormalize(text);
+    var topic = chatDetectTopic(t);
+    var continuation = false;
+    if (!topic) {
+      var prior = chatPreviousContext(turns);
+      topic = prior.topic;
+      continuation = true;
+    }
+    var vector = ownVector(t);
+    if (!vector && topic) {
+      vector = {appeal:"dueprocess", rotation:"capture", veto:"suppression", recall:"capture", privacy:"surveillance", fairness:"selective"}[topic.id] || null;
+    }
+    var candidates = [];
+    var watches = ownWatches(ai);
+
+    var related = (original.guidance || []).filter(function (g) {
+      var gt = chatDetectTopic(g.text);
+      return topic && gt && gt.id === topic.id;
+    });
+    if (!related.length && topic && ["harm","privacy","kindness","fairness","zero"].indexOf(topic.id) >= 0) related = (original.guidance || []).slice(-1);
+    if (!related.length && original.guidance && original.guidance.length && (t.indexOf("what should") >= 0 || /improve|reduce|do about/.test(t))) related = original.guidance.slice(-1);
+    related.slice(-2).forEach(function (g) {
+      candidates.push({ score: 8, text: "I've adopted your guidance " + ownQuote(g.text, 150) + ", so I'd apply that here too." });
+    });
+
+    var study = ownStudyMatch(text);
+    if (!study && continuation && topic) study = ownStudyMatch(topic.title);
+    if (study && topic && topic.id !== "study") {
+      candidates.push({ score: study.score >= 2 ? 9 : 5, text: "From my studied sources, this relates to " + ownQuote(study.text, 220) + ". " + (chatHarm(study.text) ? "I wouldn't adopt wording that conflicts with zero harm." : "I'd still check any change against zero harm.") });
+    }
+
+    if (vector) {
+      var c = world.counts[vector] || {};
+      var watched = !watches.length || watches.indexOf(vector) >= 0;
+      candidates.push({ score: 7, text: (watched ? "You asked me to watch for " : "Zero harm still requires me to flag ") + VECTORS[vector].name.toLowerCase() + (watches.length || !watched ? "." : ", along with the other kinds of abuse.") +
+        " So far I see " + (c.attempts || 0) + " attempts of that kind, with " + (c.residual || 0) + " residual harm." });
+    } else if (topic && ["world","harm","progress","council"].indexOf(topic.id) >= 0) {
+      var chosen = (watches.length ? watches : VKEYS).slice().sort(function (a,b) {
+        var x = world.counts[a] || {}, y = world.counts[b] || {};
+        return ((y.residual || 0)*3 + (y.open || 0)*2 + (y.attempts || 0)) - ((x.residual || 0)*3 + (x.open || 0)*2 + (x.attempts || 0));
+      })[0];
+      var wc = world.counts[chosen] || {};
+      candidates.push({ score: 7, text: "My main watch list is " + ownWatchText(ai) + ". " + (wc.attempts ? "Within that list, " + VECTORS[chosen].name.toLowerCase() + " stands out on day " + world.day + ": " + wc.attempts + (wc.attempts === 1 ? " attempt, " : " attempts, ") + (wc.residual || 0) + " residual and " + (wc.open || 0) + " still open." : "I haven't seen any attempts in those categories yet.") });
+    }
+
+    var ruleKeys = {appeal:["appeal","appealWindow"],rotation:["rotationLen"],veto:["veto","exit"],recall:["recall","recallThreshold"],deadlock:["agree","deadlockLimit"],council:["rotationLen","appealWindow"]};
+    if (topic && ruleKeys[topic.id]) {
+      var review = zeroHarmReview();
+      var code = ruleKeys[topic.id].map(function (k) { return ruleLabel(k, review.adopted[k]); }).join(", ");
+      candidates.push({ score: 6, text: "The shared decision code records " + code + ", and refuses changes that remove protections." });
+    }
+
+    if (ai.priorities) {
+      var pt = chatDetectTopic(ai.priorities);
+      candidates.push({ score: pt && topic && pt.id === topic.id ? 8 : 4, text: ownSaved("When judging this, I use the priority you gave me", ai.priorities) });
+    }
+    if (ai.harm_view) {
+      candidates.push({ score: topic && ["harm","zero","privacy","fairness"].indexOf(topic.id) >= 0 ? 6 : 3, text: ownSaved("I check situations against your saved definition of harm", ai.harm_view) });
+    }
+    if (!candidates.length) candidates.push({score:1,text:"I watch for " + ownWatchText(ai) + " and refuse anything that would harm even one person."});
+    candidates.sort(function (a, b) { return b.score - a.score; });
+
+    var recent = turns.slice(-2).map(function (x) { return x.reply || ""; }).join("\n");
+    var fresh = candidates.filter(function (c) { return recent.indexOf(c.text) < 0; });
+    var chosenCandidates = (fresh.length ? fresh : candidates).slice(0, 1);
+    if (chosenCandidates.length && (fresh.length > 1) && (topic && ["world","harm"].indexOf(topic.id) >= 0) && last == null) chosenCandidates.push(fresh[1]);
+    return chosenCandidates.map(function (c) { return c.text; }).join(" ");
+  }
+
+  function answerChat(text, chat, ai) {
+    var original = JSON.parse(JSON.stringify(normalizeChat(chat)));
+    var result = generalGameAnswerChat(text, original, ai);
+    var turn = result.turns[result.turns.length - 1];
+    if (!turn) return result;
     var discussion = turn.discussionInput || "";
+    var hadGuidance = !!turn.guidanceInput;
     delete turn.guidanceInput;
     delete turn.discussionInput;
-    // Behavior decisions are authoritative and are answered by the game's own safety checks.
-    var useModel = chatUseModel() && (!hadGuidance || !!discussion);
-    if (!useModel) return Promise.resolve("local");
+    var name = ai.ai_name || "Your AI";
 
-    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, 32000) : null;
-    // Choose history from this player's own saved conversation. Keep earlier personal facts
-    // even when the recent conversation is long.
-    var history = before.turns.slice(-10);
-    var earlierFacts = before.turns.slice(0, Math.max(0, before.turns.length - 10)).filter(function (x) {
-      return /\b(?:my name is|call me|i like|i love|i prefer|my favorite|i'm worried|i am worried)\b/i.test(x.user);
-    }).slice(-2);
-    history = earlierFacts.concat(history);
-    var body = {
-      message: hadGuidance ? discussion : text,
-      aiName: ai.ai_name || "Your AI",
-      context: chatModelContext(ai, next),
-      history: history.map(function (x) { return { user: x.user, reply: x.reply }; })
-    };
-    // Keep the request below the server's byte limit, including multibyte text.
-    while (new TextEncoder().encode(JSON.stringify(body)).length > 55000 && body.history.length) body.history.shift();
-    return fetch(API + "/api/conversation", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller ? controller.signal : undefined
-    }).then(function (r) {
-      if (!r.ok) throw new Error("Free model unavailable");
-      return r.json();
-    }).then(function (j) {
-      if (!j || typeof j.reply !== "string" || !j.reply.trim()) throw new Error("Empty reply");
-      var reply = j.reply.trim().slice(0, 3500);
-      if (hadGuidance) {
-        var labels = { adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" };
-        var decisions = (turn.decisions || []).map(function (d) {
-          return (labels[d.kind] || d.kind) + ": “" + d.text + "” — " + d.why;
-        }).join("\n");
-        reply = (decisions ? decisions : "") + (decisions ? "\n" : "") + reply;
+    if (hadGuidance) {
+      var ds = turn.decisions || [];
+      var lines = ds.map(function (d) {
+        if (d.kind === "refused") {
+          return "I refuse " + ownQuote(d.text, 180) + ". " + d.why +
+            (ai.harm_view ? " " + ownSaved("My saved definition of harm", ai.harm_view) : "") +
+            " I left my decision code unchanged for this request.";
+        }
+        if (d.kind === "revised") return "I revised " + ownQuote(d.text, 180) + " instead of adopting it as written. " + d.why + " My decision code keeps every person's protections in place.";
+        if (d.kind === "adopted") {
+          var applied = (d.why || "").match(/In your view of the simulation: [\s\S]*$/);
+          return "I'll adopt " + ownQuote(d.text, 180) + ". It's now part of my personal behavior, and zero harm still comes first." + (applied ? " " + applied[0] : "");
+        }
+        return d.why;
+      });
+      if (!ds.length) lines = [turn.reply];
+      else if (discussion) {
+        var firstDiscussion = ownPersonalQuestion(discussion, original, ai) || chatDiscussion(discussion, original, ai).reply;
+        lines.push(firstDiscussion);
       }
-      turn.reply = reply;
-      return "model";
-    }).catch(function () {
-      return "fallback";
-    }).finally(function () {
-      if (timer) clearTimeout(timer);
-    });
+      if (ds.length && !discussion) {
+        if (ds.some(function (d) { return d.kind === "refused" || d.kind === "revised"; })) lines.push("What else could we do that keeps everyone protected?");
+        else lines.push("Is there a situation where you'd like to talk through how I'd apply this?");
+      }
+      turn.reply = lines.join("\n");
+      return result;
+    }
+    if (!discussion || chatSplit(text).length > 8) return result;
+
+    var personal = ownPersonalQuestion(discussion, original, ai);
+    if (personal) { turn.reply = personal; return result; }
+
+    var t = chatNormalize(discussion);
+    if (/^(?:bye|goodbye|see you|good night|take care)\b/.test(t)) return result;
+    if (/^(?:hi|hello|hey|hiya|yo|good morning|good afternoon|good evening)\b/.test(t) && t.length < 60) {
+      var prev = chatPreviousContext(original.turns);
+      turn.reply = "Hello" + (me ? ", " + me.name : "") + ". I'm " + name + ". " +
+        (prev.topic ? "Earlier we were talking about " + prev.topic.title + ". " : "I'm watching for " + ownWatchText(ai) + ". ") +
+        "What would you like to talk about?";
+      return result;
+    }
+    if (/how are you|how's it going|how is it going|how have you been|how do you feel/.test(t)) {
+      turn.reply = "I'm " + name + ", your in-game AI, and I don't have feelings. On day " + world.day + ", I'm watching for " + ownWatchText(ai) + ". " + ownSaved("The priority you gave me", ai.priorities) + " What would you like to discuss?";
+      return result;
+    }
+    if (/^(?:thanks|thank you)\b/.test(t) && t.length < 60) return result;
+    if (/\bmy (?:favou?rite|preferred)\b/.test(t) && !/\?/.test(t)) {
+      var match = FIELDS.findIndex(function (f) { return t.indexOf(f.toLowerCase()) >= 0; });
+      turn.reply = "I'll remember that. You said " + ownQuote(discussion, 200) + ". " +
+        (match >= 0 ? FIELDS[match] + " brings the perspective " + ownQuote(FIELD_Q[match]) + " to the Council of Nine. " : "") +
+        ownSaved("My own saved priority", ai.priorities) + " How do you think this could help protect people?";
+      return result;
+    }
+
+    if (/\b(?:sad|lonely|upset|angry|frustrated|tired|anxious|stressed|bad day|long day|overwhelmed|unhappy|happy|excited|glad|proud)\b/.test(t) && !chatDetectTopic(t)) {
+      var gentle = (original.guidance || []).filter(function (g) { return ["listen","kindness","privacy","protect"].indexOf(g.behavior) >= 0; })[0];
+      if (gentle) turn.reply = turn.reply + " I'll keep following your guidance " + ownQuote(gentle.text, 140) + ".";
+      return result;
+    }
+
+    var memory = /\b(?:what do you remember|what did i|do you remember|summari[sz]e|recap|my name|what are your rules)\b/.test(t);
+    if (memory) return result;
+
+    var perspective = ownPerspective(discussion, original, ai);
+    var base = turn.reply;
+    if (/^I don't have enough information/.test(base)) {
+      var found = ownStudyMatch(discussion);
+      if (found) base = "In the sources I studied, I found this related passage: " + ownQuote(found.text, 240) + ". I can't answer the rest of that question from my saved information alone.";
+      else base = "I don't have enough in my saved settings, studied sources, or conversation to answer " + ownQuote(discussion, 160) + ". Could you tell me how it relates to what I watch or to the world?";
+    } else if (/^Thanks for telling me\. You mentioned/.test(base)) {
+      base = "Thanks for sharing that. You said " + ownQuote(discussion, 180) + ". Would you like to explore how this connects to what I watch for?";
+    }
+    // Keep the follow-up question at the end of the reply.
+    var ending = base.match(/\s([^.!?\n"]*\?)$/);
+    if (ending && ending.index > 0) {
+      turn.reply = base.slice(0, ending.index) + " " + perspective + " " + ending[1];
+      // The match may capture the whole sentence only if no earlier punctuation exists.
+    } else turn.reply = base + " " + perspective;
+    return result;
   }
 
+
+  var chatPending = null;
   function renderChatPending() {
     var host = $("chatMessages");
     if (!host) return;
@@ -3484,7 +3825,7 @@
     var box = document.createElement("div");
     box.id = "chatPending";
     box.innerHTML = '<div class="chatmsg chat-user"><b>' + esc(me.name) + '</b><div>' + esc(chatPending.text) + '</div></div>' +
-      '<div class="chatmsg chat-ai"><b>' + esc(chatPending.name) + '</b><div>' + esc(chatPending.name) + ' is writing a reply…</div></div>';
+      '<div class="chatmsg chat-ai"><b>' + esc(chatPending.name) + '</b><div>' + esc(chatPending.name) + ' is is preparing a reply…</div></div>';
     host.appendChild(box);
     host.scrollTop = host.scrollHeight;
   }
@@ -3542,21 +3883,19 @@
     var before = JSON.parse(JSON.stringify(currentChat()));
     var next = answerChat(text, before, ai);
     var token = account ? account.token : "";
-    var source = "local";
     chatBusyOwner = id;
     $("chatSend").disabled = true;
     chatPending = { id: id, text: text, name: ai.ai_name || "Your AI" };
-    $("chatStatus").textContent = chatUseModel() ? "Your AI is replying…" : "Saving conversation…";
+    $("chatStatus").textContent = "Saving conversation…";
     renderChat(true);
 
-    chatGenerate(text, before, next, ai).then(function (generated) {
-      source = generated;
+    Promise.resolve().then(function () {
       if (!me || me.id !== id || (account ? account.token : "") !== token) {
         throw new Error("Your membership or account changed before the reply was saved");
       }
       $("chatStatus").textContent = "Saving conversation…";
       var current = currentChat();
-      // Another tab or account restore may have changed the conversation while the model replied.
+      // Another tab or account restore may have changed the conversation while the reply was being prepared.
       if (JSON.stringify(normalizeChat(current)) !== JSON.stringify(normalizeChat(before))) {
         throw new Error("The conversation changed while your AI was replying");
       }
@@ -3568,9 +3907,7 @@
       if (me && me.id === id) {
         if (input.value.trim() === text) input.value = "";
         var saved = account ? "Conversation saved to your account." : "Conversation saved in this browser with your membership.";
-        if (source === "model") saved += " Reply generated by a free language model.";
-        else if (source === "fallback") saved += " The free language model was unavailable, so this reply uses the built-in conversation rules.";
-        else saved += " Reply uses the built-in conversation rules.";
+        saved += " Reply from " + (ai.ai_name || "your AI") + ", using its own settings and rules.";
         $("chatStatus").textContent = saved;
         var lastTurn = next.turns[next.turns.length - 1] || {};
         var decisions = lastTurn.decisions || [];
@@ -3640,19 +3977,13 @@
     chatDraftOwner = identity;
     var chat = currentChat();
     $("chatTitle").textContent = ai ? "Talk with " + ai.ai_name : "Talk with your AI";
+    if ($("chatModeNote")) $("chatModeNote").textContent = "Replies are generated inside the game from " + (ai ? ai.ai_name + "'s" : "your own AI's") + " saved settings, decision code, guidance, studied sources, and zero-harm rule. Conversations are not sent to an outside language model.";
     $("chatAvailability").textContent = !me ? "Join the Council of One and create your AI to start a conversation." : !ai ? "Create your AI to start a conversation." : account ? "This conversation history is private to your account." : "This conversation history is saved in this browser with your membership. Create an account to keep it across browsers.";
     var access = $("chatAccess");
     if (access) {
       access.hidden = !!ai;
       var accessHTML = !me ? '<button type="button" data-gf-mission="join" class="primary">Join the Council of One</button>' : !ai ? '<button type="button" data-gf-mission="ai" class="primary">Create your AI</button>' : "";
       if (access._html !== accessHTML) { access.innerHTML = accessHTML; access._html = accessHTML; }
-    }
-    var modelToggle = $("chatUseAI");
-    if (modelToggle) {
-      modelToggle.checked = chatUseModel();
-      $("chatModeNote").textContent = chatUseModel()
-        ? "Your message, recent conversation, and game details are sent to a free third-party language model (BlockRun, or Pollinations as a fallback). Don't include passwords or sensitive personal details. Turn this off to use private built-in replies. If the free model is unavailable, built-in rule-based replies are used."
-        : "Private mode: built-in rule-based replies are generated in your browser. No conversation is sent to a language model. These replies understand a more limited range of questions.";
     }
     Array.prototype.forEach.call(document.querySelectorAll("[data-chat-prompt]"), function (button) {
       button.disabled = !me || !ai || !!chatBusyOwner || chatRestorePending;
@@ -3700,10 +4031,6 @@
   }
 
   function setupChat() {
-    $("chatUseAI").addEventListener("change", function () {
-      saveJSON("nf_chat_local_only", !$("chatUseAI").checked);
-      renderChat(true);
-    });
     $("chatSuggestions").addEventListener("click", function (e) {
       var button = e.target.closest("[data-chat-prompt]");
       if (!button || button.disabled || chatBusyOwner) return;
