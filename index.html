@@ -3637,7 +3637,20 @@
         return studied.length ? "I don't have a latest study summary saved here, but my recorded study proposals include: " + studied.slice(-3).map(function (p) { return ownQuote(p.text, 220); }).join("; ") + "." :
           "I don't have a saved studied source yet. You can give me a public page, a video, or a file in the Study tab.";
       }
-      var acts = (Array.isArray(lastStudy.actions) ? lastStudy.actions : []).filter(function (x) { return typeof x === "string"; });
+      var ownProposals = me ? shared.proposals.filter(function (p) {
+        return p.member_id === me.id && lastStudy.url && String(p.text || "").indexOf("After reading " + lastStudy.url + ": ") === 0;
+      }) : [];
+      var studyReview = zeroHarmReview();
+      var ownLessons = [];
+      ownProposals.forEach(function (p) {
+        var entry = studyReview.log.filter(function (x) { return x.text === p.text; })[0];
+        if (!entry) return;
+        var lesson = String(p.text).slice(("After reading " + lastStudy.url + ": ").length);
+        var desc = (entry.kind === "refused" ? "refused " : entry.kind === "noted" ? "noted " : "reviewed ") + ownQuote(lesson, 140) + " (" + chatShort(entry.why, 160) + ")";
+        if (ownLessons.indexOf(desc) < 0) ownLessons.push(desc);
+      });
+      var acts = ownLessons.slice(-2);
+      if (!acts.length) acts = (Array.isArray(lastStudy.actions) ? lastStudy.actions : []).filter(function (x) { return typeof x === "string" && x.indexOf(name) >= 0; });
       return "I studied " + ownQuote(lastStudy.title || lastStudy.url, 140) + ". " + (lastStudy.summary ? "Its summary says: " + chatShort(lastStudy.summary, 380) + " " : "") +
         (acts.length ? "My study log says: " + acts.slice(0, 2).map(function (x) { return chatShort(x, 220); }).join(" ") : (lastStudy.message || "")) +
         " Every proposed change still has to pass zero harm.";
