@@ -687,6 +687,10 @@ function cleanProgress(p) {
     const s = p.lastStudy;
     out.lastStudy = { url: clean(s.url, 2000), title: clean(s.title, 300), summary: clean(s.summary, 1500), message: clean(s.message, 600), actions: Array.isArray(s.actions) ? s.actions.slice(0, 12).map((a) => clean(a, 600)) : [], at: clean(s.at, 40) };
   }
+  if (p.missions && typeof p.missions === "object" && !Array.isArray(p.missions)) {
+    out.missions = {};
+    for (const k of ["join", "world", "ai", "council", "study", "chat", "test"]) if (p.missions[k] === true) out.missions[k] = true;
+  }
   return out;
 }
 async function accountView(a) {
@@ -755,6 +759,7 @@ const server = http.createServer(async (req, res) => {
       if (!a) return send(res, 401, { error: "Your login has ended. Log in again to load your saved progress." });
       if (path === "/api/account/progress") {
         const incoming = cleanProgress(b.progress);
+        if (incoming.missions) incoming.missions = Object.assign({}, (a.progress && a.progress.missions) || {}, incoming.missions);
         const merged = Object.assign({}, a.progress || {}, incoming);
         const displayName = clean(b.displayName, 40);
         await pool.query("update accounts set progress = coalesce(progress, '{}'::jsonb)::jsonb || $1::jsonb, display_name = coalesce(nullif($2, ''), display_name), updated_at = now() where id = $3", [JSON.stringify(incoming), displayName, a.id]);

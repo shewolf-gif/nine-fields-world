@@ -124,6 +124,183 @@
   #studyFullText { white-space: pre-wrap; max-height: 420px; overflow: auto; overflow-wrap: anywhere; font: 13px/1.5 system-ui, sans-serif; }
   button:disabled { opacity: .55; cursor: default; }
   [hidden] { display: none !important; }
+
+  /* ---------- Playable game interface ---------- */
+  body { background: radial-gradient(ellipse at top, #142333 0, #0b0f14 55%); }
+  body > header, body > nav, body > main, body > .gf-view, body > #game, body > #gfHud { max-width: 1440px; margin-left: auto; margin-right: auto; }
+  body > header { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 20px; border: 0; }
+  header h1 { font-size: 23px; line-height: 1.1; letter-spacing: -.3px; }
+  header h1 span { font-size: 27px; }
+  .gf-disclaimer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; color: #b5c1ce; font-size: 12px; }
+  .gf-disclaimer details[open] { position: relative; }
+  .gf-disclaimer details > div { margin: 8px 0 0; max-width: 700px; }
+  .gf-zero { color: var(--ok); border: 1px solid #2f6b4f; background: #10271f; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+  #gfHud { display: grid; grid-template-columns: 1.45fr .65fr 1fr 1fr .9fr; gap: 10px; padding: 0 20px; }
+  .gf-hud-card { min-width: 0; background: linear-gradient(145deg, #182635, #111923); border: 1px solid #304357; border-radius: 11px; padding: 9px 13px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+  .gf-hud-card > .gf-label { display: block; color: #a4b4c5; font-size: 11px; text-transform: uppercase; letter-spacing: .09em; font-weight: 700; }
+  .gf-hud-card strong { display: block; font-size: 25px; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .gf-hud-card small { display: block; color: var(--muted); font-size: 11px; line-height: 1.3; margin-top: 2px; }
+  #gfRole { color: var(--gold); font-size: 20px !important; }
+  #gfDay { color: var(--gold); } #gfScore { color: var(--accent); } #gfHarm { color: #ff9990; } #gfMissionCount { color: var(--ok); }
+  .gf-flash { animation: gfFlash .8s ease; }
+  @keyframes gfFlash { 0% { border-color: var(--gold); background: #2b352e; transform: translateY(-1px); } 100% { transform: none; } }
+  #gfTabs { display: flex; gap: 6px; padding: 10px 20px; position: sticky; top: 0; z-index: 20; background: rgba(11,15,20,.96); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+  #gfTabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 8px; border-radius: 8px; font-weight: 650; color: #b8c5d2; background: #121b25; border: 1px solid #263747; }
+  #gfTabs button[aria-selected=true] { color: #0b1620; background: linear-gradient(180deg,#f0cc7b,#dcb04f); border-color: #f0cc7b; box-shadow: 0 3px 0 #826323; }
+  #gfTabs .gf-icon { font-size: 17px; line-height: 1; }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .game { padding: 10px 20px 0; }
+  #joinPanel.panel { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; padding: 8px 12px; margin: 0; }
+  #joinPanel > h2 { margin: 0; color: var(--gold); font-size: 14px; }
+  #joinPanel > p:not(#shareNote), #joinPanel > #loop, #joinPanel > #gameScore { display: none; }
+  #joinPanel .joinrow { margin-top: 0; }
+  #joinPanel #accountBox { margin: 0 0 0 auto !important; max-width: 100%; }
+  #joinPanel #accountBox.gf-account-open { flex-basis: 100%; order: 4; margin-left: 0 !important; }
+  #joinPanel #shareNote { flex-basis: 100%; font-size: 11px; margin: 0 !important; line-height: 1.25; }
+  #joinPanel #shareNote.gf-normal { display: none; }
+  #joinPanel:has(#accountDetails[open]) #accountBox { flex-basis: 100%; order: 4; margin-left: 0; }
+  .gf-view { padding: 12px 20px 28px; scroll-margin-top: 65px; }
+  body[data-gf-view] main { display: block; }
+  body[data-gf-view] .gf-view[hidden], body[data-gf-view] main.gf-view[hidden] { display: none !important; }
+  .gf-view .panel { margin: 0 0 14px; padding: 14px; border-color: #2c3c4e; border-radius: 12px; background: var(--panel); }
+  .gf-view .panel h2 { font-size: 18px; margin-bottom: 9px; }
+  .gf-play-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr); gap: 14px; align-items: start; }
+  .gf-lower-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .gf-two { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; align-items: start; }
+  .gf-world-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .gf-world-title h2 { margin: 0 !important; }
+  .gf-kicker { color: var(--accent); font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .12em; }
+  .gf-main-controls { margin: 0 0 10px !important; }
+  .gf-main-controls button { padding: 8px 13px; font-weight: 650; }
+  .gf-view button.primary, #joinPanel button.primary, .gf-toast button { font-weight: 650; }
+  #play { background: #e0b85a; border-color: #e0b85a; color: #15130c; min-width: 82px; box-shadow: 0 3px 0 #826323; }
+  #play:hover { background: #f0cc7b; border-color: #f0cc7b; }
+  #world { border: 1px solid #2c4053; }
+  .gf-progress { height: 8px; background: #293543; border-radius: 99px; overflow: hidden; margin: 9px 0 11px; }
+  .gf-progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#3ca77e,#65dba5); border-radius: inherit; transition: width .3s; }
+  .gf-missions { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .gf-missions li button { width: 100%; display: grid; grid-template-columns: 25px minmax(0,1fr) auto; gap: 9px; align-items: center; text-align: left; padding: 8px; background: #17212d; }
+  .gf-missions .gf-check { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid #4b5d70; border-radius: 50%; font-size: 12px; font-weight: 700; }
+  .gf-missions b { display: block; font-size: 13px; }
+  .gf-missions small { display: block; color: var(--muted); font-size: 11px; line-height: 1.3; }
+  .gf-missions li.active button { border-color: var(--gold); background: #282719; box-shadow: inset 3px 0 var(--gold); }
+  .gf-missions li.done button { background: #12231e; border-color: #254d3e; }
+  .gf-missions li.done .gf-check { color: #0c1d15; background: var(--ok); border-color: var(--ok); }
+  .gf-missions .gf-go { color: var(--accent); font-size: 12px; }
+  .gf-turn { padding: 10px; border-radius: 8px; background: #182431; border-left: 3px solid var(--accent); }
+  .gf-turn b { display: block; margin-bottom: 3px; }
+  .gf-turn p { margin: 0; color: #c4d0dc; overflow-wrap: anywhere; }
+  .gf-mini-log { margin-top: 8px; }
+  .gf-log-feed { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+  .gf-log-feed li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .gf-log-feed li:last-child { border-bottom: 0; }
+  .gf-log-feed b { display: block; }
+  .gf-intro { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; padding: 13px 16px; border: 1px solid #304357; border-radius: 12px; background: linear-gradient(110deg,#192a3b,#121821); }
+  .gf-intro h2 { margin: 2px 0 3px; font-size: 21px; }
+  .gf-intro p { margin: 0; color: #aebccb; max-width: 900px; }
+  .gf-intro .controls, .gf-actions { margin-top: 0; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  #gfTabs:focus { outline: none; }
+  #gfNext { margin: 10px 20px 0; max-width: 1400px; }
+  .gf-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; margin-bottom: 10px; border: 1px dashed #655632; border-radius: 8px; color: #d8c79f; background: #191b16; }
+  #instructions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  #instructions .instr { margin: 0; padding: 13px; overflow-wrap: anywhere; }
+  #instructions .instr h4 { font-size: 15px; }
+  .gf-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+  .gf-choice { border: 1px solid #304357; background: var(--panel2); border-radius: 10px; padding: 12px; }
+  .gf-choice b { display: block; color: var(--gold); margin-bottom: 4px; }
+  .gf-choice p { margin: 0 0 9px; color: var(--muted); }
+  #studyPanel h2 { margin-bottom: 8px; }
+  #aiCode { max-height: 460px; }
+  #aiChanges { max-height: 460px; overflow: auto; overflow-wrap: anywhere; }
+  #aiList { max-height: 400px; overflow: auto; }
+  #studySummary, #studyActions, #studySource { overflow-wrap: anywhere; }
+  details.gf-more { margin: 10px 0 0; }
+  details.gf-more > summary { font-weight: 600; }
+  .gf-bars { display: grid; gap: 10px; margin: 12px 0; }
+  .gf-bar-row { display: grid; grid-template-columns: 110px minmax(0,1fr) 65px; gap: 10px; align-items: center; }
+  .gf-bar-track { height: 18px; background: #0d131b; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+  .gf-bar-track i { display: block; height: 100%; background: #ef8c78; border-radius: 4px; }
+  .gf-bar-row.after .gf-bar-track i { background: var(--ok); }
+  #gfResultsGrid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; align-items: start; }
+  #gfRankings td, #gfRankings th { padding: 9px 6px; }
+  #gfRankings tr.gf-mine { background: #192b38; }
+  .gf-rank { display: inline-grid; place-items: center; min-width: 28px; height: 28px; border-radius: 7px; background: #233143; color: var(--gold); font-weight: 750; }
+  #gfToasts { position: fixed; right: 16px; bottom: 16px; z-index: 100; width: min(390px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .gf-toast { pointer-events: auto; background: #172535; border: 1px solid #4a7190; border-left: 4px solid var(--accent); border-radius: 10px; padding: 11px 13px; box-shadow: 0 10px 30px rgba(0,0,0,.45); animation: gfIn .2s ease; position: relative; }
+  .gf-toast.mission { border-left-color: var(--ok); }
+  .gf-toast.error { border-left-color: var(--bad); }
+  .gf-toast b { display: block; padding-right: 28px; }
+  .gf-toast p { margin: 4px 0 0; color: #cfdae5; font-size: 13px; overflow-wrap: anywhere; }
+  .gf-toast button { position: absolute; top: 6px; right: 6px; padding: 0 6px; border: 0; background: transparent; }
+  @keyframes gfIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .gf-secondary { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; background: var(--panel); }
+  .gf-secondary > summary { padding: 12px 14px; font-weight: 650; }
+  .gf-secondary > .panel { border: 0; margin: 0; }
+  #adjustPanel .gf-control-groups { display: grid; gap: 0; }
+  @media (max-width: 1050px) {
+    #gfHud { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .gf-play-grid, .gf-lower-grid, .gf-two, #gfResultsGrid { grid-template-columns: 1fr; }
+    #gfTabs { overflow-x: auto; }
+    #gfTabs button { flex: 0 0 auto; white-space: nowrap; }
+  }
+  @media (max-width: 650px) {
+    body > header { padding: 9px 10px; }
+    #gfHud { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 0 10px; }
+    .gf-hud-card { padding: 7px 9px; }
+    .gf-role { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px; }
+    .gf-role small { grid-column: 1 / -1; }
+    .gf-hud-card strong { font-size: 21px; }
+    #gfRole { font-size: 16px !important; }
+    #gfTabs { padding: 8px 10px; }
+    .game { padding: 8px 10px 0; }
+    .gf-view { padding: 10px 10px 22px; }
+    #joinPanel #accountBox { margin-left: 0 !important; }
+    #instructions, .gf-cards { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    #studyPanel input, #studyPanel button { max-width: 100%; white-space: normal; }
+    .gf-main-controls .day { margin-left: 0; }
+    .gf-bar-row { grid-template-columns: 75px minmax(0,1fr) 55px; }
+    .gf-view .panel { padding: 11px; }
+    input, select { max-width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  .panel, [id^="gfView-"] { scroll-margin-top: 72px; }
+  #gfWorld .stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #gfWorld .stat { padding:6px 9px; }
+  #gfWorld .stat b { font-size:17px; }
+  @media(max-width:650px) { #gfWorld .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+  .gf-view, .gf-play-grid > *, .gf-lower-grid > *, .gf-two > *, #gfResultsGrid > *, .gamegrid > * { min-width: 0; }
+  .gf-view .panel { max-width: 100%; }
+  .gf-view .gamegrid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .gf-view pre.code { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .gf-view svg { max-width: 100%; }
+  #gfComparisonInline { margin-top: 12px; }
+  #gfComparisonInline p:last-child { margin-bottom: 0; }
+  #gfView-results #testPanel table { width: 100%; }
+  @media (max-width: 1050px) {
+    .gf-view .gamegrid { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (max-width: 650px) {
+    #gfTabs { flex-wrap: wrap; gap: 4px; position: relative; }
+    #gfTabs button { flex: 1 1 40%; padding: 7px 5px; font-size: 12px; gap: 4px; white-space: normal; }
+    #gfTabs .gf-icon { display: none; }
+    body > header { display: flex; gap: 4px 8px; }
+    header h1 { font-size: 18px; margin-right: auto; }
+    header h1 span { font-size: 20px; }
+    .gf-disclaimer { font-size: 11px; gap: 2px 8px; }
+    .gf-hud-card small { line-height: 1.2; }
+    .gf-hud-card strong { font-size: 19px; }
+    #gfHud { gap: 4px; }
+    .gf-hud-card { padding: 5px 8px; }
+    #joinPanel { gap: 4px 8px; }
+    .gf-intro { padding: 10px; }
+    .gf-intro h2 { font-size: 18px; }
+    #gfWorld { padding: 8px; }
+    #gfToasts { bottom: 8px; right: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -237,7 +414,7 @@
 <main>
   <div>
     <section class="panel">
-      <canvas id="world" width="900" height="640" aria-label="Map of the simulated world"></canvas>
+      <canvas id="world" width="1200" height="620" aria-label="Map of the simulated world"></canvas>
       <div class="legend">
         <span><i style="background:#5cc8ff"></i>Participant (Council of One)</span>
         <span><i style="background:#4a5563"></i>Not participating (outside the system)</span>
@@ -1110,6 +1287,7 @@
 
     renderGov();
     drawChart();
+    if (typeof gfReady !== "undefined" && gfReady) gfSchedule();
   }
 
   function seatHtml(s, title) {
@@ -1138,41 +1316,49 @@
     $("govTable").querySelector("tbody").innerHTML = rows.map(function (r) { return "<tr><td>" + r[0] + "</td><td class='num'>" + r[1] + "</td></tr>"; }).join("");
   }
 
+  function gfPX(p) {
+    var col = p.field % 3, k = p.id % 8;
+    return 8 + col * 398 + 50 + (k % 4) * 96;
+  }
+  function gfPY(p) {
+    var row = Math.floor(p.field / 3), k = p.id % 8;
+    return 8 + row * 190 + (k < 4 ? 65 : 131);
+  }
   function drawWorld() {
     var cv = $("world"), g = cv.getContext("2d");
     g.clearRect(0, 0, cv.width, cv.height);
     for (var f = 0; f < 9; f++) {
       var col = f % 3, row = Math.floor(f / 3);
-      var x = 12 + col * 300, y = 10 + row * 195;
-      g.fillStyle = "#111923"; g.strokeStyle = "#243140"; g.lineWidth = 1;
-      roundRect(g, x, y, 276, 185, 10); g.fill(); g.stroke();
-      g.fillStyle = "#e0b85a"; g.font = "600 14px system-ui, sans-serif"; g.fillText(FIELDS[f], x + 12, y + 20);
-      g.fillStyle = "#7f8c9b"; g.font = "12px system-ui, sans-serif"; g.fillText(FIELD_Q[f], x + 12, y + 36);
+      var x = 8 + col * 398, y = 8 + row * 190;
+      g.fillStyle = ["#122333","#13262d","#142333","#172333","#122a30","#162333","#132633","#182333","#122a2c"][f]; g.strokeStyle = "#304a5d"; g.lineWidth = 1.5;
+      roundRect(g, x, y, 388, 180, 12); g.fill(); g.stroke();
+      g.fillStyle = "#e0b85a"; g.font = "700 19px system-ui, sans-serif"; g.fillText((f + 1) + "  " + FIELDS[f], x + 14, y + 25);
+      g.fillStyle = "#9aabbc"; g.font = "14px system-ui, sans-serif"; g.textAlign = "right"; g.fillText(FIELD_Q[f], x + 374, y + 24); g.textAlign = "left";
     }
-    g.fillStyle = "#0f1620"; roundRect(g, 12, 600, 876, 32, 8); g.fill();
+    g.fillStyle = "#0f1620"; roundRect(g, 8, 580, 1184, 32, 8); g.fill();
     var captured = world.day < world.capturedUntil;
-    g.font = "12px system-ui, sans-serif";
+    g.font = "15px system-ui, sans-serif";
     var txt = "Council of One: " + world.people.filter(function (p) { return p.participating && !p.exited; }).length + " participating self-rulers   ·   Councils 2–8: support and checks   ·   Council of Nine: writes rules, rotates day " + world.rotationDay + (captured ? "   ·   rules captured" : "") + (world.proposal ? "   ·   proposal open" : "");
-    g.fillStyle = captured ? "#ef6b6b" : "#93a1b1"; g.fillText(txt, 24, 620);
+    g.fillStyle = captured ? "#ef6b6b" : "#93a1b1"; g.fillText(txt, 22, 601);
 
     world.cases.forEach(function (c) {
       if (c.status !== "open") return;
       var a = world.people[c.actor], b = world.people[c.target];
       g.strokeStyle = "rgba(224,184,90,0.7)"; g.lineWidth = 1.5; g.setLineDash([4, 3]);
-      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(gfPX(a), gfPY(a)); g.lineTo(gfPX(b), gfPY(b)); g.stroke(); g.setLineDash([]);
     });
 
     var holders = seated(world);
     world.people.forEach(function (p) {
-      var r = 8;
+      var r = 9;
       var color = !p.participating ? "#4a5563" : p.minority ? "#b48cff" : "#5cc8ff";
       if (p.harm > 0) color = "#ef6b6b";
-      g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2);
+      g.beginPath(); g.arc(gfPX(p), gfPY(p), r, 0, Math.PI * 2);
       g.fillStyle = color; g.globalAlpha = p.exited ? 0.35 : 1; g.fill(); g.globalAlpha = 1;
-      if (holders[p.id]) { g.strokeStyle = "#e0b85a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, r + 3, 0, Math.PI * 2); g.stroke(); }
-      if (p.exited) { g.strokeStyle = "#e6edf3"; g.lineWidth = 1.5; g.setLineDash([2, 2]); g.beginPath(); g.arc(p.x, p.y, r + 5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
-      if (p.flash > 0) { g.strokeStyle = "#e0b85a"; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r + 5, 0, Math.PI * 2); g.stroke(); }
-      g.fillStyle = "#c9d4df"; g.font = "10px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(p.name, p.x, p.y + 21); g.textAlign = "left";
+      if (holders[p.id]) { g.strokeStyle = "#e0b85a"; g.lineWidth = 1.5; g.beginPath(); g.arc(gfPX(p), gfPY(p), r + 3, 0, Math.PI * 2); g.stroke(); }
+      if (p.exited) { g.strokeStyle = "#e6edf3"; g.lineWidth = 1.5; g.setLineDash([2, 2]); g.beginPath(); g.arc(gfPX(p), gfPY(p), r + 5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+      if (p.flash > 0) { g.strokeStyle = "#e0b85a"; g.lineWidth = 2; g.beginPath(); g.arc(gfPX(p), gfPY(p), r + 5, 0, Math.PI * 2); g.stroke(); }
+      g.fillStyle = "#c9d4df"; g.font = "13px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(p.name, gfPX(p), gfPY(p) + 21); g.textAlign = "left";
     });
   }
 
@@ -1709,20 +1895,22 @@
     if (!name) { $("joinErr").textContent = "Enter a display name to join."; return; }
     me = { id: newId(), name: name };
     saveJSON(LS_ME, me);
+    gfJoinStarted();
     if (sharedMode) {
-      api("/api/join", { id: me.id, name: me.name }).then(function (st) { acceptWrite(st); applyMemberRulesToLive(); renderGame(); }).catch(function (e) {
+      api("/api/join", { id: me.id, name: me.name }).then(function (st) { acceptWrite(st); applyMemberRulesToLive(); renderGame(); gfMemberFeedback(); }).catch(function (e) {
         renderGame();
         $("shareNote").textContent = "Your membership could not be saved to the shared game: " + e.message + ". Creating your AI will try to register your membership again.";
       });
     } else {
       var l = localState();
       if (!l.members.some(function (m) { return m.id === me.id; })) l.members.push({ id: me.id, name: me.name });
-      saveJSON(LS_LOCAL, l); shared = l; renderGame();
+      saveJSON(LS_LOCAL, l); shared = l; renderGame(); gfMemberFeedback();
     }
   }
 
   function needMember() {
     if (me) return true;
+    if (gfReady) gfToast("Join the Council of One first", "Enter a display name in Your player, or log in to your account.");
     $("joinPanel").scrollIntoView({ behavior: "smooth", block: "center" });
     var err = $("joinErr");
     if (err) err.textContent = "Join the Council of One first.";
@@ -1813,6 +2001,15 @@
       $("instructions").dataset.sig = "";
       applyMemberRulesToLive();
       renderGame();
+      if (ownerId() === author.id) {
+        gfMark("council");
+        var reviewNow = zeroHarmReview();
+        var activeRules = effectiveMemberRules();
+        var refusedNow = rules.some(function (r) { return activeRules[r.key] !== r.value; });
+        gfFeedback(refusedNow ? "Proposal reviewed under zero harm" : "Council proposal saved",
+          (refusedNow ? "The AI did not adopt every proposed rule unchanged. " : "Your instruction was saved to the shared game. ") +
+          (rules.length && reviewNow ? rules.map(function (r) { return activeRules[r.key] !== undefined ? "Current: " + ruleLabel(r.key, activeRules[r.key]) : ""; }).join("; ") : "") );
+      }
       saveAccountProgress();
     }).catch(function (e) {
       proposalsSaving[id] = false;
@@ -1913,6 +2110,10 @@
       applyMemberRulesToLive();
       renderGame();
       if (ownerId() === owner.id) {
+        gfMark("ai");
+        gfFeedback("AI saved: " + saved.ai_name, "Your AI is saved to the shared game. It watches " + (saved.watches.length ? saved.watches.map(function (v) { return VECTORS[v] ? VECTORS[v].name : v; }).join(", ") : "no selected vectors") + " and follows the zero-harm rule.");
+      }
+      if (ownerId() === owner.id) {
         showAIMessage(aiDirty ? "Saved. Your newer edits are still here and have not been saved." : "Saved to the shared game.", false);
       }
       saveAccountProgress();
@@ -1970,14 +2171,21 @@
       memberAIsActive = savedAI;
       world.seed = seedSaved;
     }
+    var previousTestScore = lastTest ? lastTest.score : null;
     var score = Math.round(100 - after.share);
     lastTest = { before: before, after: after, score: score, rules: rules, ais: memberAIsActive.length, proposals: shared.proposals.length, members: shared.members.length, by: me ? me.name : "Visitor" };
     tested = true; sawResult = true;
+    if (gfReady) {
+      gfMark("test");
+      gfFeedback("System test complete", "Residual harm: " + before.share.toFixed(1) + "% → " + after.share.toFixed(1) + "%. Future score: " + Math.round(100 - before.share) + " → " + score + " (" + gfSigned(score - Math.round(100 - before.share)) + ")." +
+        (previousTestScore != null ? " Previous test score: " + previousTestScore + "." : "") +
+        (after.share < before.share ? " Harm went down." : after.share > before.share ? " Harm went up; try adjusting your approach." : " Harm is unchanged."));
+    }
     renderTest();
     renderProgress();
     saveAccountProgress();
     var summary = { before: before.share, after: after.share, score: score, members: shared.members.length, proposals: shared.proposals.length, ais: memberAIsActive.length };
-    if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state"); }).then(function (st) { if (validState(st)) { shared.tests = st.tests; renderHistory(); } }).catch(function () {});
+    if (sharedMode) api("/api/tests", { memberName: lastTest.by, summary: summary }).then(function () { return api("/api/state");  }).then(function (st) { if (validState(st)) { shared.tests = st.tests; renderHistory(); if (gfReady) gfUpdate(); } }).catch(function () { if (gfReady) gfToast("Test result not saved", "The test ran, but its result could not be saved to the shared rankings. Run the test again to retry.", "error"); });
     else {
       var l = localState();
       l.tests.unshift({ member_name: lastTest.by, summary: summary });
@@ -2064,6 +2272,7 @@
     renderProgress();
     renderTest();
     if (chatReady) renderChat();
+    if (gfReady) gfSchedule();
   }
 
   // Keep manual settings in sync when the player uses sliders, presets, or toggles.
@@ -2237,6 +2446,10 @@
     contributed = !!p.contributed || (res.proposals && res.proposals.length > 0) || !!res.ai;
     if (p.lastTest && p.lastTest.before && p.lastTest.after) { lastTest = p.lastTest; tested = true; sawResult = true; }
     else { tested = !!p.tested; sawResult = !!p.sawResult; }
+    if (gfReady) {
+      gfAccountSyncing = true;
+      gfAccountLoaded(p);
+    }
     accountChat = normalizeAccountChat(p.chat);
     accountChatOwner = me.id;
     chatReady = true;
@@ -2247,6 +2460,7 @@
     if (p.simulation) restoreSimulation(p.simulation);
     renderGame();
     showSavedStudy();
+    gfAccountRestored();
   }
 
   function submitAccount(kind) {
@@ -2260,7 +2474,19 @@
     if (chatBusyOwner) { msg.textContent = "Wait for your conversation to finish saving, then try again."; return; }
     var previousMember = me ? me.id : null;
     var previousChat = kind === "signup" && previousMember ? normalizeChat(loadJSON(chatKey(previousMember), null)) : emptyChat();
+    var previousStudy = kind === "signup" && previousMember ? lastStudy : null;
+    var previousTest = kind === "signup" && previousMember ? lastTest : null;
+    var previousTested = kind === "signup" && previousMember ? tested : false;
     api("/api/account/" + kind, body).then(function (res) {
+      if (kind === "signup" && previousMember && res.member && res.member.id === previousMember) {
+        res.progress = Object.assign({}, res.progress || {});
+        if (!res.progress.lastStudy && previousStudy) res.progress.lastStudy = previousStudy;
+        if (!res.progress.lastTest && previousTest) {
+          res.progress.lastTest = previousTest;
+          res.progress.tested = !!previousTested;
+          res.progress.sawResult = true;
+        }
+      }
       applyAccount(res);
       var m = $("accountMsg"); if (m) m.textContent = kind === "signup" ? "Account created. Saving your progress…" : "Logged in. Your saved progress is loaded.";
       if (kind === "signup") {
@@ -2304,6 +2530,8 @@
     applyMemberRulesToLive();
     renderGame();
     var r = $("studyResult"); if (r) r.hidden = true;
+    $("testResult").innerHTML = "";
+    $("testNote").textContent = "No test run yet.";
     var sm = $("studyMsg"); if (sm) sm.textContent = "";
     var m = $("accountMsg"); if (m) m.textContent = "Logged out. Your progress stays saved to your account.";
   }
@@ -2335,6 +2563,10 @@
     var actions = Array.prototype.map.call($("studyActions").querySelectorAll("li"), function (li) { return li.textContent; });
     lastStudy = { url: page.source || page.requested || "", title: page.title || "", summary: page.summary || "", message: message || "", actions: actions, at: new Date().toLocaleString() };
     saveJSON(LS_STUDY, lastStudy);
+    if (gfReady && me) {
+      gfMark("study");
+      gfFeedback("Study complete: " + (page.title || "source"), message || "Your AI finished reading the source.");
+    }
     saveAccountProgress();
   }
 
@@ -2650,6 +2882,13 @@
         applyMemberRulesToLive();
         renderCode();
         renderChat(true);
+        gfMark("chat");
+        var lastTurn = next.turns[next.turns.length - 1] || {};
+        var decisions = lastTurn.decisions || [];
+        var summary = decisions.map(function (d) {
+          return ({ adopted: "Adopted", revised: "Revised", refused: "Refused", noted: "Noted" }[d.kind] || d.kind);
+        }).join(", ");
+        gfFeedback("Your AI replied", (summary ? "Conversation decisions: " + summary + ". " : "") + "Read the full reply in Your AI and conversation. The zero-harm rule remains active.");
       } else renderChat(true);
     }).catch(function (e) {
       chatBusyOwner = "";
@@ -2676,6 +2915,10 @@
       chatBusyOwner = ""; $("chatSend").disabled = false;
       if (me && me.id === id) $("chatStatus").textContent = "Guidance not removed: " + e.message;
     });
+  }
+
+  function gfMemberFeedback() {
+    if (gfReady && me) gfFeedback("Welcome to the Council of One, " + me.name, "You can now create an AI, review instructions, and test how to reduce harm. Complete the missions in any order.");
   }
 
   function renderChat(force) {
@@ -2841,6 +3084,7 @@
   function saveAccountProgress() {
     if (!account) return Promise.resolve();
     var progress = { contributed: !!contributed, tested: !!tested, sawResult: !!sawResult };
+    if (gfReady && me) progress.missions = Object.assign({}, gfRecord());
     if (lastTest) progress.lastTest = lastTest;
     if (lastStudy) progress.lastStudy = lastStudy;
     var snap = simulationSnapshot();
@@ -2883,6 +3127,720 @@
     $("studyFileRead").addEventListener("click", readStudyFile);
   }
 
+
+  var gfScheduled = false;
+  function gfSchedule() {
+    if (gfScheduled) return;
+    gfScheduled = true;
+    Promise.resolve().then(function () { gfScheduled = false; gfUpdate(); });
+  }
+
+  // ---------- Playable dashboard ----------
+  var gfReady = false, gfViewName = "play", gfMemory = {}, gfIdentity = null;
+  var gfFeed = [], gfRun = null, gfPending = null, gfAccountSyncing = false;
+
+  var GF_TABS = [
+    ["play", "◈", "Play the world"],
+    ["council", "⚖", "Council instructions"],
+    ["ai", "✧", "Your AI and conversation"],
+    ["study", "▤", "Study"],
+    ["results", "★", "Results / rankings"]
+  ];
+  var GF_MISSIONS = [
+    { id: "join", title: "Join the Council of One", desc: "Every member has a voice, a veto, and the right to exit.", view: "play", target: "joinPanel" },
+    { id: "world", title: "Advance the world 10 days", desc: "See how the nine councils respond to abuse attempts.", view: "play", target: "gfWorld" },
+    { id: "ai", title: "Create your AI", desc: "Choose what your AI watches for and puts first.", view: "ai", target: "aiPanel" },
+    { id: "council", title: "Review or change an instruction", desc: "Review the shared rules, or propose a change to them.", view: "council", target: "instructionsPanel" },
+    { id: "study", title: "Teach your AI from a source", desc: "Study a full page, a video, or an uploaded file.", view: "study", target: "studyPanel" },
+    { id: "chat", title: "Talk with your AI", desc: "Share your thoughts on how your AI should behave.", view: "ai", target: "chatPanel" },
+    { id: "test", title: "Test whether harm went down", desc: "Compare the same world before and after members' input.", view: "results", target: "testPanel" }
+  ];
+
+  function gfEl(tag, id, cls, html) {
+    var e = document.createElement(tag);
+    if (id) e.id = id;
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+  function gfKey() { return me ? me.id : "guest"; }
+  function gfRecord() {
+    var k = gfKey();
+    if (!gfMemory[k]) {
+      var stored = loadJSON("nf_missions_" + k, {});
+      gfMemory[k] = {};
+      if (stored && typeof stored === "object") GF_MISSIONS.forEach(function (m) { if (stored[m.id] === true) gfMemory[k][m.id] = true; });
+    }
+    return gfMemory[k];
+  }
+  function gfSaveMissions() {
+    saveJSON("nf_missions_" + gfKey(), gfRecord());
+  }
+  function gfNumeric(v) {
+    return v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
+  }
+  function gfSigned(n, digits) {
+    var d = digits || 0;
+    return (n > 0 ? "+" : "") + (d ? n.toFixed(d) : String(Math.round(n)));
+  }
+  function gfSnapshot() {
+    var t = totals(world), resolved = t.stopped + t.appealed + t.residual;
+    return { world: world, day: world.day, attempts: t.attempts, stopped: t.stopped, appealed: t.appealed, residual: t.residual, outside: t.outside, open: t.open,
+      share: resolved ? 100 * t.residual / resolved : null, score: resolved ? Math.round(100 - 100 * t.residual / resolved) : null };
+  }
+  function gfWorldChange(a, b) {
+    var text = "Day " + a.day + " → " + b.day + ". New attempts: " + (b.attempts - a.attempts) +
+      "; stopped: " + (b.stopped - a.stopped) + "; appealed and reversed: " + (b.appealed - a.appealed) +
+      "; residual harm: " + (b.residual - a.residual) + ".";
+    if (b.outside > a.outside) text += " Outside the system's reach: " + (b.outside - a.outside) + ".";
+    text += " Live future score: " + (a.score == null ? "–" : a.score) + " → " + (b.score == null ? "–" : b.score);
+    if (a.score != null && b.score != null) text += " (" + gfSigned(b.score - a.score) + ")";
+    return text + ".";
+  }
+  function gfToast(title, detail, kind) {
+    var host = $("gfToasts");
+    if (!host) return;
+    var t = gfEl("div", "", "gf-toast " + (kind || ""));
+    t.innerHTML = '<button type="button" aria-label="Dismiss notification">×</button><b>' + esc(title) + "</b><p>" + esc(detail || "") + "</p>";
+    t.querySelector("button").addEventListener("click", function () { t.remove(); });
+    host.appendChild(t);
+    while (host.children.length > 3) host.firstElementChild.remove();
+    setTimeout(function () { t.remove(); }, kind === "error" ? 10000 : 6500);
+  }
+  function gfSyncIdentity() {
+    var identity = gfKey();
+    if (gfIdentity !== identity) {
+      if (gfIdentity !== null) {
+        gfFeed = [];
+        $("gfToasts").innerHTML = "";
+        gfRun = null;
+        gfPendingSave = false;
+      }
+      gfIdentity = identity;
+    }
+  }
+  function gfFeedback(title, detail, kind, silent) {
+    if (!gfReady) return;
+    gfSyncIdentity();
+    gfFeed.unshift({ title: title, detail: detail || "", day: world.day, kind: kind || "" });
+    gfFeed = gfFeed.slice(0, 30);
+    if (!silent) gfToast(title, detail, kind);
+    gfUpdate(true);
+  }
+  function gfMark(id) {
+    if (!gfReady || !me) {
+      if (gfReady && !me && (id === "world" || id === "test")) {
+        var guest = gfRecord(); guest[id] = true; gfSaveMissions();
+      }
+      return;
+    }
+    var r = gfRecord();
+    if (!r[id]) { r[id] = true; gfSaveMissions(); gfPendingSave = true; }
+  }
+  var gfPendingSave = false;
+
+  function gfJoinStarted() {
+    if (!gfReady || !me) return;
+    if (gfMemory.guest) {
+      var r = gfRecord(), g = gfMemory.guest;
+      Object.keys(g).forEach(function (k) { if (g[k]) r[k] = true; });
+      gfMemory.guest = {};
+      saveJSON("nf_missions_guest", {});
+      gfSaveMissions();
+    }
+  }
+  function gfAccountLoaded(p) {
+    if (!gfReady) return;
+    gfAccountSyncing = true;
+    var r = gfRecord();
+    var saved = p && p.missions;
+    if (saved && typeof saved === "object") GF_MISSIONS.forEach(function (m) { if (saved[m.id] === true) r[m.id] = true; });
+    if (p && p.lastStudy && p.lastStudy.url) r.study = true;
+    if (p && p.tested) r.test = true;
+    gfSaveMissions();
+  }
+
+  function gfShow(name, opts) {
+    opts = opts || {};
+    if (!GF_TABS.some(function (t) { return t[0] === name; })) name = "play";
+    var changed = name !== gfViewName;
+    gfViewName = name;
+    document.body.dataset.gfView = name;
+    GF_TABS.forEach(function (t) {
+      var active = t[0] === name, tab = $("gfTab-" + t[0]), view = $("gfView-" + t[0]);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.tabIndex = active ? 0 : -1;
+      view.hidden = !active;
+    });
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + name); } catch (e) {}
+    if (opts.target && $(opts.target)) {
+      var target = $(opts.target), parent = target.parentElement;
+      while (parent) { if (parent.tagName === "DETAILS") parent.open = true; parent = parent.parentElement; }
+      target.scrollIntoView({ block: "start", behavior: "auto" });
+    } else if (changed && !opts.initial) {
+      var top = $("gfView-" + name);
+      if (window.scrollY > top.offsetTop) window.scrollTo(0, 0);
+      if (opts.scroll) window.scrollTo(0, 0);
+    }
+    if (gfReady) gfUpdate();
+  }
+
+  function gfSetText(id, value) {
+    var e = $(id); if (!e) return;
+    value = String(value);
+    if (e.textContent !== value) {
+      var had = e.dataset.ready === "1";
+      e.textContent = value; e.dataset.ready = "1";
+      if (had && gfReady && e.parentElement && e.parentElement.classList.contains("gf-hud-card")) {
+        var card = e.parentElement;
+        card.classList.remove("gf-flash");
+        card.classList.add("gf-flash");
+        clearTimeout(card._gfTimer);
+        card._gfTimer = setTimeout(function () { card.classList.remove("gf-flash"); }, 850);
+      }
+    }
+  }
+  function gfSetHTML(id, html) {
+    var e = $(id);
+    if (e && e._gfHTML !== html) { e.innerHTML = html; e._gfHTML = html; }
+  }
+
+  function gfUpdate(force) {
+    if (!gfReady || !world) return;
+    gfSyncIdentity();
+    var identity = gfKey();
+    var r = gfRecord(), newly = [];
+    if (me) {
+      var derived = {
+        join: true,
+        world: world.day >= 10,
+        ai: !!myAI(),
+        council: shared.proposals.some(function (p) { return p.member_id === me.id; }),
+        chat: currentChat().turns.length > 0
+      };
+      GF_MISSIONS.forEach(function (m) {
+        if (derived[m.id] && !r[m.id]) { r[m.id] = true; gfSaveMissions(); gfPendingSave = true; }
+      });
+    }
+    var previous = gfSeen[identity];
+    var current = {};
+    GF_MISSIONS.forEach(function (m) { current[m.id] = !!r[m.id]; });
+    if (previous && gfInitialDone && !gfAccountSyncing) {
+      GF_MISSIONS.forEach(function (m) { if (current[m.id] && !previous[m.id]) newly.push(m); });
+    }
+    // A newly joined member starts from the guest's progress.
+    if (!previous && gfInitialDone && !gfAccountSyncing && gfIdentityBeforeJoin === "guest" && me) {
+      GF_MISSIONS.forEach(function (m) { if (current[m.id] && !(gfSeen.guest || {})[m.id]) newly.push(m); });
+    }
+    gfIdentityBeforeJoin = identity;
+    gfSeen[identity] = current;
+    
+
+    var s = gfSnapshot();
+    var count = GF_MISSIONS.filter(function (m) { return !!r[m.id]; }).length;
+    gfSetText("gfRole", me ? "Council of One" : "Visitor");
+    gfSetText("gfRoleSub", me ? me.name + (account ? " · signed in as " + account.username : " · Council of One member") : "Join to become a Council of One member");
+    gfSetText("gfDay", "Day " + s.day);
+    gfSetText("gfDaySub", (timer ? "World running" : "World paused") + " · rotation on day " + world.rotationDay);
+    gfSetText("gfScore", s.score == null ? "–" : s.score);
+    gfSetText("gfScoreSub", s.score == null ? (lastTest ? "Latest test: " + lastTest.score : "Appears after attempts resolve") : "Live world" + (lastTest ? " · latest test: " + lastTest.score : " · 100 − residual %"));
+    gfSetText("gfHarm", s.share == null ? "–" : s.share.toFixed(1) + "%");
+    gfSetText("gfHarmSub", s.residual + " residual · " + s.stopped + " stopped · " + s.open + " open");
+    gfSetText("gfMissionCount", count + " / " + GF_MISSIONS.length);
+    gfSetText("gfMissionSub", count === GF_MISSIONS.length ? "All missions complete" : "Missions completed");
+
+    // The first mission is joining, even if a visitor has explored the world.
+    var next = GF_MISSIONS.filter(function (m) { return m.id === "join" ? !me : !r[m.id]; })[0];
+    var missions = GF_MISSIONS.map(function (m, i) {
+      var done = m.id === "join" ? !!me : !!r[m.id];
+      var active = next && next.id === m.id;
+      return '<li class="' + (done ? "done" : active ? "active" : "") + '"><button type="button" data-gf-mission="' + m.id + '"><span class="gf-check" aria-hidden="true">' + (done ? "✓" : i + 1) + '</span><span><b>' + esc(m.title) + '<span class="sr-only"> — ' + (done ? "completed" : "not completed") + '</span></b><small>' + esc(m.desc) + '</small></span><span class="gf-go" aria-hidden="true">' + (done ? "›" : "Go ›") + "</span></button></li>";
+    }).join("");
+    gfSetHTML("gfMissions", missions);
+    gfSetHTML("gfMissionsResults", missions);
+    ["gfProgress", "gfProgressResults"].forEach(function (id) {
+      var bar = $(id); bar.setAttribute("aria-valuenow", String(count)); bar.firstElementChild.style.width = (100 * count / GF_MISSIONS.length) + "%";
+    });
+    gfSetText("gfMissionLabel", count + " of " + GF_MISSIONS.length + " complete");
+    var nextHTML = next ? "<span><b>Next mission:</b> " + esc(next.title) + "</span><button type=\"button\" data-gf-mission=\"" + next.id + "\">Go to mission</button>" :
+      '<span><b>All missions complete.</b> Keep adjusting the world and compare another test.</span><button type="button" data-gf-go="results">See results</button>';
+    Array.prototype.forEach.call(document.querySelectorAll(".gf-next"), function (e) {
+      if (e._gfHTML !== nextHTML) { e.innerHTML = nextHTML; e._gfHTML = nextHTML; }
+    });
+
+    var ai = myAI();
+    Array.prototype.forEach.call(document.querySelectorAll(".gf-prerequisite"), function (e) {
+      var html = !me ? '<span>Join the Council of One to contribute.</span><button type="button" data-gf-mission="join">Join</button>' :
+        !ai ? '<span>Create your AI to study sources and start a conversation.</span><button type="button" data-gf-go="ai">Create your AI</button>' :
+        "<span><b>" + esc(ai.ai_name) + "</b> is ready. The zero-harm rule protects every person.</span>";
+      if (e._gfHTML !== html) { e.innerHTML = html; e._gfHTML = html; }
+    });
+
+    var review = $("gfReview");
+    review.textContent = me && r.council ? "Council mission completed" : "I've reviewed these instructions";
+    review.disabled = !!(me && r.council);
+
+    var feedHTML = gfFeed.length ? gfFeed.map(function (f) {
+      return "<li><b>" + esc(f.title) + '</b><span class="muted">' + esc(f.detail) + "</span></li>";
+    }).join("") : '<li class="muted">Your actions will appear here.</li>';
+    gfSetHTML("gfFeed", feedHTML);
+    var latest = gfFeed[0];
+    var turnHTML;
+    if (timer && gfRun && gfRun.world === world) {
+      turnHTML = "<b>World running</b><p>" + esc(gfWorldChange(gfRun, s)) + "</p>";
+    } else if (latest) {
+      var action = gfFeed.filter(function (f) { return f.kind !== "mission"; })[0] || latest;
+      turnHTML = "<b>" + esc(action.title) + "</b><p>" + esc(action.detail) + "</p>";
+    } else {
+      turnHTML = "<b>Your next move</b><p>Press Play or advance 10 days. Then select an event to see how the councils responded.</p>";
+    }
+    gfSetHTML("gfTurn", turnHTML);
+
+    var events = world.log.slice(0, 3).map(function (e) {
+      var text = e.gov ? e.text : "Day " + e.day + " · " + VECTORS[e.vector].name + " · " + label(e.status);
+      return '<div class="ev' + (e.gov ? "" : " click") + '"' + (e.gov ? "" : ' role="button" tabindex="0" data-gf-event="' + esc(e.id) + '"') + ">" + esc(text) + "</div>";
+    }).join("") || '<p class="muted" style="margin:0">No resolved events yet.</p>';
+    gfSetHTML("gfEvents", events);
+
+    var share = $("shareNote");
+    share.classList.toggle("gf-normal", /^Contributions are shared\./.test(share.textContent));
+
+    if (gfViewName === "results" || force) gfRenderResults();
+
+    newly.forEach(function (m) {
+      var detail = count + " of " + GF_MISSIONS.length + " missions complete." + (next ? " Next: " + next.title + "." : " You finished every mission.");
+      gfFeed.unshift({ title: "Mission complete: " + m.title, detail: detail, day: world.day, kind: "mission" });
+      gfToast("Mission complete: " + m.title, detail, "mission");
+    });
+    if (newly.length) {
+      gfUpdateFeedOnly();
+    }
+    if (gfPendingSave) {
+      gfPendingSave = false;
+      if (account && !gfAccountSyncing && !chatRestorePending) queueSimulationSave();
+    }
+  }
+  var gfSeen = {}, gfIdentityBeforeJoin = null;
+
+  function gfUpdateFeedOnly() {
+    gfFeed = gfFeed.slice(0, 30);
+    gfSetHTML("gfFeed", gfFeed.map(function (f) {
+      return "<li><b>" + esc(f.title) + '</b><span class="muted">' + esc(f.detail) + "</span></li>";
+    }).join("") || '<li class="muted">Your actions will appear here.</li>');
+    var action = gfFeed.filter(function (f) { return f.kind !== "mission"; })[0] || gfFeed[0];
+    if (!(timer && gfRun) && action) gfSetHTML("gfTurn", "<b>" + esc(action.title) + "</b><p>" + esc(action.detail) + "</p>");
+  }
+
+  function gfRenderResults() {
+    var html;
+    if (lastTest && lastTest.before && lastTest.after) {
+      var b = lastTest.before, a = lastTest.after;
+      var max = Math.max(Number(b.share) || 0, Number(a.share) || 0, 1);
+      var beforeScore = Math.round(100 - b.share);
+      var outcome = a.share < b.share ? "Residual harm went down in this test." : a.share > b.share ? "Residual harm went up in this test. Try another approach and test again." : "Residual harm is unchanged in this test.";
+      html = '<p style="margin-top:0"><b>' + outcome + "</b></p>" +
+        '<div class="gf-bars"><div class="gf-bar-row"><span>Before input</span><div class="gf-bar-track"><i style="width:' + (100 * b.share / max) + '%"></i></div><b>' + Number(b.share).toFixed(1) + '%</b></div>' +
+        '<div class="gf-bar-row after"><span>After input</span><div class="gf-bar-track"><i style="width:' + (100 * a.share / max) + '%"></i></div><b>' + Number(a.share).toFixed(1) + "%</b></div></div>" +
+        '<p class="muted">Residual share of resolved attempts. Future score: ' + beforeScore + " → " + esc(lastTest.score) + " (" + gfSigned(lastTest.score - beforeScore) + ").</p>";
+    } else html = '<p class="muted">Run "Test the system" to compare your first before-and-after result.</p>';
+    gfSetHTML("gfComparison", html);
+
+    var s = gfSnapshot();
+    gfSetHTML("gfLiveResult", '<div class="stats" style="margin-top:0">' +
+      '<div class="stat"><b>Day ' + s.day + '</b><span>Current world</span></div>' +
+      '<div class="stat"><b>' + s.stopped + '</b><span>Stopped before harm</span></div>' +
+      '<div class="stat"><b>' + s.appealed + '</b><span>Appealed and reversed</span></div>' +
+      '<div class="stat"><b>' + s.residual + '</b><span>Residual harm</span></div></div>');
+
+    var rows = (shared.tests || []).map(function (t, i) { return { t: t, s: t.summary || {}, i: i }; }).filter(function (x) {
+      return gfNumeric(x.s.score) && gfNumeric(x.s.after);
+    });
+    rows.sort(function (a, b) {
+      return Number(b.s.score) - Number(a.s.score) || Number(a.s.after) - Number(b.s.after) || a.i - b.i;
+    });
+    var rank = 0;
+    var ranking = rows.map(function (x, i) {
+      if (!i || Number(x.s.score) !== Number(rows[i - 1].s.score) || Number(x.s.after) !== Number(rows[i - 1].s.after)) rank = i + 1;
+      var d = gfNumeric(x.s.before) ? Number(x.s.after) - Number(x.s.before) : null;
+      var date = "";
+      if (x.t.created_at) {
+        var dt = new Date(x.t.created_at);
+        if (!isNaN(dt.getTime())) date = dt.toLocaleString(undefined, { timeZone: "America/Denver", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+      }
+      return '<tr class="' + (me && x.t.member_name === me.name ? "gf-mine" : "") + '"><td><span class="gf-rank">' + rank + "</span></td><td>" + esc(x.t.member_name) + (date ? '<div class="muted">' + esc(date) + "</div>" : "") +
+        '</td><td class="num"><b>' + esc(x.s.score) + '</b></td><td class="num">' + (gfNumeric(x.s.before) ? Number(x.s.before).toFixed(1) + "%" : "–") +
+        '</td><td class="num">' + Number(x.s.after).toFixed(1) + '%</td><td class="num ' + (d == null || d === 0 ? "" : d < 0 ? "delta-good" : "delta-bad") + '">' + (d == null ? "–" : (d > 0 ? "+" : "") + d.toFixed(1) + " pp") + "</td></tr>";
+    }).join("");
+    gfSetHTML("gfRankBody", ranking || '<tr><td colspan="6" class="muted">No saved test results to rank yet.</td></tr>');
+    gfSetText("gfRankNote", (sharedMode ? "Ranks the latest 20 saved shared tests" : "Ranks tests saved in this browser") + " by future score, then by lower residual harm. Equal results share a rank. Tests may use different settings; pp means percentage points.");
+  }
+
+  function gfSetup() {
+    var header = document.querySelector("body > header");
+    var intro = header.querySelector("p");
+    var note = document.querySelector("body > .note");
+    var about = gfEl("div", "", "gf-disclaimer", '<span>Model output under stated assumptions — not evidence about real people or institutions.</span>');
+    var details = gfEl("details");
+    details.appendChild(gfEl("summary", "", "", "About this model"));
+    var aboutBody = gfEl("div");
+    aboutBody.appendChild(intro); aboutBody.appendChild(note);
+    details.appendChild(aboutBody); about.appendChild(details); header.appendChild(about);
+    var zero = gfEl("span", "", "gf-zero", "Zero-harm rule active");
+    header.insertBefore(zero, about);
+
+    var hud = gfEl("section", "gfHud", "", 
+      '<div class="gf-hud-card gf-role"><span class="gf-label">Your role</span><strong id="gfRole"></strong><small id="gfRoleSub"></small></div>' +
+      '<div class="gf-hud-card"><span class="gf-label">Current day</span><strong id="gfDay"></strong><small id="gfDaySub"></small></div>' +
+      '<div class="gf-hud-card" title="Live future score is 100 minus the percentage of resolved attempts that remain as residual harm, the same formula used by Test the system."><span class="gf-label">Future score</span><strong id="gfScore"></strong><small id="gfScoreSub"></small></div>' +
+      '<div class="gf-hud-card"><span class="gf-label">Residual harm</span><strong id="gfHarm"></strong><small id="gfHarmSub"></small></div>' +
+      '<div class="gf-hud-card"><span class="gf-label">Mission progress</span><strong id="gfMissionCount"></strong><small id="gfMissionSub"></small></div>');
+    hud.setAttribute("aria-label", "Game dashboard");
+    header.after(hud);
+
+    var nav = gfEl("nav", "gfTabs");
+    nav.setAttribute("role", "tablist"); nav.setAttribute("aria-label", "Game sections");
+    GF_TABS.forEach(function (t, i) {
+      var b = gfEl("button", "gfTab-" + t[0], "", '<span class="gf-icon" aria-hidden="true">' + t[1] + "</span>" + esc(t[2]));
+      b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-controls", "gfView-" + t[0]);
+      b.addEventListener("click", function () { gfShow(t[0], { scroll: true }); });
+      b.addEventListener("keydown", function (e) {
+        var n = i;
+        if (e.key === "ArrowRight") n = (i + 1) % GF_TABS.length;
+        else if (e.key === "ArrowLeft") n = (i + GF_TABS.length - 1) % GF_TABS.length;
+        else if (e.key === "Home") n = 0;
+        else if (e.key === "End") n = GF_TABS.length - 1;
+        else return;
+        e.preventDefault(); gfShow(GF_TABS[n][0]); $("gfTab-" + GF_TABS[n][0]).focus();
+      });
+      nav.appendChild(b);
+    });
+    hud.after(nav);
+
+    var game = $("game"), main = document.querySelector("main");
+    var oldLeft = Array.prototype.slice.call(main.children[0].children);
+    var oldRight = Array.prototype.slice.call(main.children[1].children);
+    var views = { play: main };
+    main.id = "gfView-play"; main.classList.add("gf-view");
+    ["council", "ai", "study", "results"].forEach(function (name) {
+      views[name] = gfEl("section", "gfView-" + name, "gf-view");
+      document.body.insertBefore(views[name], document.querySelector("body > script"));
+    });
+    GF_TABS.forEach(function (t) {
+      views[t[0]].setAttribute("role", "tabpanel");
+      views[t[0]].setAttribute("aria-labelledby", "gfTab-" + t[0]);
+    });
+
+    function banner(view, kicker, title, text, actions) {
+      var next = gfEl("div", "", "gf-next");
+      view.appendChild(next);
+      var b = gfEl("div", "", "gf-intro", "<div><div class=\"gf-kicker\">" + esc(kicker) + "</div><h2>" + esc(title) + "</h2><p>" + esc(text) + "</p></div>");
+      if (actions) {
+        var a = gfEl("div", "", "gf-actions", actions); b.appendChild(a);
+      }
+      view.appendChild(b);
+      return b;
+    }
+    function collapsed(container, panel) {
+      var d = gfEl("details", "", "gf-secondary");
+      var h = panel.querySelector("h2");
+      d.appendChild(gfEl("summary", "", "", esc(h ? h.textContent : "More details")));
+      if (h) h.hidden = true;
+      d.appendChild(panel); container.appendChild(d);
+      return d;
+    }
+
+
+    // Play: keep the existing world and controls, arranged as a game board.
+    var top = gfEl("div", "", "gf-play-grid"), left = gfEl("div"), right = gfEl("aside");
+    right.setAttribute("aria-label", "Missions and world feedback");
+    var worldPanel = oldLeft[0]; worldPanel.id = "gfWorld";
+    var title = gfEl("div", "", "gf-world-title", '<div><div class="gf-kicker">A better future starts here</div><h2>Protect the nine fields</h2></div><span class="muted">72 people · 9 councils</span>');
+    worldPanel.insertBefore(title, worldPanel.firstChild);
+    var playback = $("play").parentElement;
+    playback.classList.add("gf-main-controls");
+    title.after(playback);
+    left.appendChild(worldPanel);
+
+    var mission = gfEl("section", "gfMissionPanel", "panel", '<div class="gf-world-title"><h2>Council missions</h2><span class="muted" id="gfMissionLabel"></span></div><div class="gf-progress" id="gfProgress" role="progressbar" aria-label="Mission progress" aria-valuemin="0" aria-valuemax="7"><i></i></div><ol class="gf-missions" id="gfMissions"></ol>');
+    var turn = gfEl("section", "gfTurnPanel", "panel", '<h2>Latest move</h2><div class="gf-turn" id="gfTurn"></div><h3>Recent world events</h3><div id="gfEvents" class="gf-mini-log"></div>');
+    right.appendChild(mission);
+    right.appendChild(turn);
+    top.appendChild(left); top.appendChild(right);
+    main.replaceChildren();
+    main.appendChild(top);
+
+    left.appendChild(oldLeft[4]);
+    var jump = gfEl("div", "", "controls");
+    jump.innerHTML = '<button type="button" id="gfAdjustJump">Adjust world settings</button><button type="button" data-gf-go="council">Council instructions</button><button type="button" data-gf-go="results">Test the system and see results</button>';
+    worldPanel.appendChild(jump);
+
+    var lower = gfEl("div", "", "gf-lower-grid"), lowerLeft = gfEl("div"), lowerRight = gfEl("div");
+    lowerLeft.appendChild(oldRight[0]); oldRight[0].id = "adjustPanel";
+    lowerRight.appendChild(oldLeft[3]);
+    collapsed(lowerRight, oldRight[1]);
+    collapsed(lowerRight, oldRight[4]);
+    lower.appendChild(lowerLeft); lower.appendChild(lowerRight);
+    main.appendChild(lower);
+
+    // Council instructions
+    banner(views.council, "Council of One", "Shape the rules of your world", "Review each instruction and propose changes. Saved proposals are shared with every member, and the zero-harm rule still applies.", '<button type="button" id="gfReview" class="primary">I\'ve reviewed these instructions</button><button type="button" data-gf-go="results">Test these rules</button>');
+    views.council.appendChild($("instructionsPanel"));
+
+    // Separate study controls from the AI panel without replacing any input.
+    var aiPanel = $("aiPanel"), study = gfEl("div", "studyPanel", "panel");
+    var nodes = Array.prototype.slice.call(aiPanel.childNodes);
+    var start = nodes.findIndex(function (n) { return n.nodeType === 1 && n.tagName === "H3" && /Study a public page/.test(n.textContent); });
+    nodes.slice(start).forEach(function (n) { study.appendChild(n); });
+    var sh = study.querySelector("h3");
+    var studyHeading = gfEl("h2", "", "", sh.textContent);
+    sh.replaceWith(studyHeading);
+
+    banner(views.ai, "Your companion", "Build and guide your AI", "Create your personal AI, then talk with it about how it should behave. You can update its settings at any time.");
+    views.ai.appendChild(gfEl("div", "", "gf-actions gf-prerequisite", ""));
+    views.ai.lastElementChild.style.marginBottom = "12px";
+    var aiGrid = gfEl("div", "", "gf-two");
+    views.ai.appendChild(aiGrid);
+    aiGrid.appendChild(aiPanel); aiGrid.appendChild($("chatPanel"));
+    views.ai.appendChild($("codePanel"));
+
+    // Put the collective list behind a disclosure to keep the creation form compact.
+    var collective = Array.prototype.slice.call(aiPanel.children).filter(function (n) { return n.tagName === "H3"; })[0];
+    if (collective) {
+      var cd = gfEl("details", "", "gf-more");
+      cd.appendChild(gfEl("summary", "", "", collective.textContent));
+      aiPanel.insertBefore(cd, collective);
+      collective.remove();
+      cd.appendChild($("aiSummary")); cd.appendChild($("aiList"));
+    }
+
+    banner(views.study, "Research", "Find knowledge for your AI", "Choose a public page, a public video, or a file saved on your device. Your AI reads the full available text and applies rules it understands under the zero-harm rule.");
+    views.study.appendChild(gfEl("div", "", "gf-actions gf-prerequisite"));
+    views.study.lastElementChild.style.marginBottom = "12px";
+    var research = gfEl("section", "", "panel", '<h2>Choose a starting point</h2><div class="gf-cards">' +
+      '<div class="gf-choice"><b>Practice with a sample page</b><p>A sample containing safe rule changes and a harmful instruction that the AI should refuse.</p><button type="button" id="gfSample">Use the sample page</button></div>' +
+      '<div class="gf-choice"><b>Read a full encyclopedia article</b><p>Explore the Wikipedia article on democracy.</p><button type="button" id="gfWiki">Use the Democracy article</button></div>' +
+      '<div class="gf-choice"><b>Study a video or your own file</b><p>Paste a YouTube or Vimeo link, or upload HTML, TXT, or Markdown.</p><button type="button" id="gfUpload">Choose an uploaded file</button></div></div>');
+    views.study.appendChild(study);
+    views.study.appendChild(research);
+    var afterStudy = gfEl("section", "", "panel", '<h2>After studying</h2><p class="muted">Review what your AI proposed, talk through its behavior, and test the result.</p><div class="gf-actions"><button type="button" data-gf-go="council">Review council instructions</button><button type="button" data-gf-go="ai">Talk with your AI</button><button type="button" class="primary" data-gf-go="results">Test the system</button></div>');
+    views.study.appendChild(afterStudy);
+
+    banner(views.results, "Measure the future", "See what your choices changed", "Compare outcomes and see how saved tests rank. Lower residual harm is better.", '<button type="button" data-gf-go="play">Return to the world</button>');
+    var resultTop = gfEl("div", "gfResultsGrid");
+    var comparison = gfEl("section", "", "panel", '<h2>Before and after members\' input</h2><div id="gfComparison"></div><h3>Current world</h3><div id="gfLiveResult"></div>');
+    var activity = gfEl("section", "", "panel", '<h2>Your moves this session</h2><ol class="gf-log-feed" id="gfFeed"></ol>');
+    resultTop.appendChild(comparison); resultTop.appendChild(activity);
+    var testPanel = $("testPanel");
+    views.results.appendChild(testPanel);
+    views.results.appendChild(resultTop);
+    var rankings = gfEl("section", "gfRankingPanel", "panel", '<h2>Saved test rankings</h2><p class="muted" id="gfRankNote"></p><div class="scroll"><table id="gfRankings"><thead><tr><th>Rank</th><th>Run by</th><th class="num">Future score</th><th class="num">Residual before</th><th class="num">Residual after</th><th class="num">Change</th></tr></thead><tbody id="gfRankBody"></tbody></table></div>');
+    views.results.appendChild(rankings);
+    var comparisonInline = gfEl("div", "gfComparisonInline");
+    comparisonInline.appendChild($("gfComparison"));
+    $("testResult").parentElement.insertBefore(comparisonInline, $("testResult"));
+    comparison.querySelector("h2").textContent = "Current world";
+    comparison.querySelector("h3").remove();
+    activity.parentElement.classList.add("gf-two");
+    var historyHeading = testPanel.querySelector("h3");
+    if (historyHeading && historyHeading.textContent.trim() === "Recent tests") {
+      var historyDetails = gfEl("details", "", "gf-more");
+      historyDetails.appendChild(gfEl("summary", "", "", "Recent tests in time order"));
+      testPanel.insertBefore(historyDetails, historyHeading);
+      historyHeading.remove();
+      var historyTable = $("testHistory");
+      historyDetails.appendChild(historyTable.closest(".scroll") || historyTable);
+    }
+    views.results.insertBefore(rankings, resultTop);
+    views.results.insertBefore(resultTop, rankings);
+
+    var charts = gfEl("div", "", "gf-two"), c1 = gfEl("div"), c2 = gfEl("div");
+    c1.appendChild(oldLeft[1]); c1.appendChild(oldRight[2]);
+    c2.appendChild(oldLeft[2]); c2.appendChild(oldRight[3]);
+    charts.appendChild(c1); charts.appendChild(c2); views.results.appendChild(charts);
+    var resultMissions = gfEl("section", "", "panel", '<h2>Mission log</h2><div class="gf-progress" id="gfProgressResults" role="progressbar" aria-label="Mission progress" aria-valuemin="0" aria-valuemax="7"><i></i></div><ol class="gf-missions" id="gfMissionsResults"></ol>');
+    views.results.appendChild(resultMissions);
+
+    // Keep the original summary available in the results view.
+    var original = gfEl("details", "", "gf-secondary");
+    original.appendChild(gfEl("summary", "", "", "Shared council totals"));
+    var originalBody = gfEl("div"); originalBody.style.padding = "0 14px 14px";
+    originalBody.appendChild($("gameScore")); original.appendChild(originalBody);
+    views.results.appendChild(original);
+
+    var toasts = gfEl("div", "gfToasts");
+    toasts.setAttribute("aria-live", "polite"); toasts.setAttribute("aria-atomic", "false");
+    document.body.appendChild(toasts);
+
+    $("joinPanel").querySelector("h2").textContent = "Your player";
+    game.querySelectorAll(":scope > .gamegrid").forEach(function (e) { if (!e.children.length) e.remove(); });
+
+    document.addEventListener("click", function (e) {
+      var target = e.target.closest ? e.target : null;
+      if (!target) return;
+      var go = target.closest("[data-gf-go]");
+      if (go) { gfShow(go.dataset.gfGo, { scroll: true }); return; }
+      var mb = target.closest("[data-gf-mission]");
+      if (mb) {
+        var m = GF_MISSIONS.filter(function (x) { return x.id === mb.dataset.gfMission; })[0];
+        if (!m) return;
+        if (m.id === "join") {
+          $("joinPanel").scrollIntoView({ block: "center" });
+          if ($("joinName")) $("joinName").focus({ preventScroll: true });
+          return;
+        }
+        gfShow(m.view, { target: m.target });
+        if (m.id === "chat" && !$("chatSend").disabled) $("chatInput").focus({ preventScroll: true });
+        return;
+      }
+      var event = target.closest("[data-gf-event]");
+      if (event) gfOpenEvent(event.dataset.gfEvent);
+    });
+    $("gfEvents").addEventListener("keydown", function (e) {
+      var event = e.target.closest("[data-gf-event]");
+      if (event && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); gfOpenEvent(event.dataset.gfEvent); }
+    });
+    $("gfAdjustJump").addEventListener("click", function () { $("adjustPanel").scrollIntoView({ block: "start" }); });
+    $("gfReview").addEventListener("click", function () {
+      if (!needMember()) return;
+      gfMark("council");
+      gfFeedback("Council instructions reviewed", "You reviewed the rules without changing the shared instructions. You can still propose a change whenever you want.");
+    });
+    function chooseSource(url) {
+      $("studyUrl").value = url;
+      $("studyUrl").dispatchEvent(new Event("input", { bubbles: true }));
+      $("studyUrl").focus();
+      $("studyUrl").scrollIntoView({ block: "center" });
+    }
+    $("gfSample").addEventListener("click", function () {
+      var base = /^https?:$/.test(location.protocol) && location.hostname !== "localhost" && location.hostname !== "127.0.0.1" ? location.origin : "https://nine-fields-world.onrender.com";
+      chooseSource(base + "/study-sample.html");
+    });
+    $("gfWiki").addEventListener("click", function () { chooseSource("https://en.wikipedia.org/wiki/Democracy"); });
+    $("gfUpload").addEventListener("click", function () { $("studyFile").click(); });
+
+    // Capture the state before the existing simulation controls run.
+    function worldButton(e) {
+      var b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!b) return null;
+      return b.hasAttribute("data-preset") || ["play","step","step10","reset","trigger","tDeadlock","tRecall"].indexOf(b.id) >= 0 ? b : null;
+    }
+    document.addEventListener("click", function (e) {
+      var b = worldButton(e);
+      if (b) gfPending = { b: b, before: gfSnapshot(), running: !!timer };
+    }, true);
+    document.addEventListener("click", function (e) {
+      var p = gfPending;
+      if (!p || worldButton(e) !== p.b) return;
+      gfPending = null;
+      var b = p.b, a = p.before, s = gfSnapshot();
+      if (b.id === "play") {
+        if (!p.running) {
+          gfRun = a;
+          gfFeedback("The world is running", "Started on day " + s.day + ". Pause whenever you want to review what happened.", "", true);
+        } else {
+          gfFeedback("World paused", gfRun && gfRun.world === world ? gfWorldChange(gfRun, s) : "Paused on day " + s.day + ".");
+          gfRun = null;
+        }
+      } else if (b.id === "reset") {
+        gfRun = null;
+        gfFeedback("World reset", "A new world started on day 0 with seed " + world.seed + ". Your completed missions remain complete.");
+      } else if (b.id === "step" || b.id === "step10") {
+        gfFeedback(b.id === "step" ? "Advanced 1 day" : "Advanced 10 days", gfWorldChange(a, s));
+      } else if (b.hasAttribute("data-preset")) {
+        gfFeedback("Preset applied: " + PRESETS[b.dataset.preset].name, "World settings changed on day " + s.day + ". Council and conversation rules still apply. Advance the world to see the effect.");
+      } else {
+        var c = world.cases[world.cases.length - 1];
+        var detail = world.log[0] ? (world.log[0].gov ? world.log[0].text : (world.log[0].steps || []).slice(-1)[0] || "") : "";
+        if (b.id === "trigger" && c) detail = c.steps.join(" ");
+        var names = { trigger: "Abuse attempt triggered", tDeadlock: "Deadlock challenge", tRecall: "Recall petition" };
+        gfFeedback(names[b.id], detail || "The challenge was recorded on day " + s.day + ".");
+      }
+    });
+
+    var controlBefore = null;
+    function isWorldControl(e) {
+      var el = e.target;
+      return el && el.id && (el.id.indexOf("s_") === 0 || el.id.indexOf("c_") === 0 || Object.prototype.hasOwnProperty.call(toggles, el.id));
+    }
+    document.addEventListener("input", function (e) {
+      if (isWorldControl(e) && !controlBefore) controlBefore = { id: e.target.id, snap: gfSnapshot() };
+    }, true);
+    document.addEventListener("change", function (e) {
+      if (e.target && e.target.id === "seed") {
+        gfRun = null;
+        gfFeedback("World reset", "A new world started on day 0 with seed " + world.seed + ".");
+        return;
+      }
+      if (!isWorldControl(e)) return;
+      var el = e.target, row = el.closest(".slider, .choice, .toggle");
+      var name = row ? (row.querySelector("label") || row).textContent : el.id;
+      name = name.replace(/\s+/g, " ").trim();
+      var value = el.type === "checkbox" ? (el.checked ? "on" : "off") : el.tagName === "SELECT" ? el.options[el.selectedIndex].text : (row && row.querySelector("output") ? row.querySelector("output").textContent : el.value);
+      if (el.tagName !== "SELECT" && el.type !== "checkbox" && row && row.querySelector("output")) {
+        name = name.replace(row.querySelector("output").textContent, "").trim();
+      }
+      // Remove slider explanations from the displayed setting name.
+      if (row && row.classList.contains("slider") && row.querySelector("label")) {
+        var lab = row.querySelector("label").cloneNode(true);
+        Array.prototype.forEach.call(lab.querySelectorAll("output, span"), function (n) { n.remove(); });
+        name = lab.textContent.trim();
+      } else if (row && row.classList.contains("choice")) {
+        var choice = row.querySelector(".choice label > span").cloneNode(true);
+        Array.prototype.forEach.call(choice.querySelectorAll("span"), function (n) { n.remove(); });
+        name = choice.textContent.trim();
+      }
+      controlBefore = null;
+      gfFeedback("World setting changed", name + ": " + value + ". Advance the world to see how this setting affects it.");
+    });
+
+    // Surface failed saves wherever the player is, while preserving the original error beside the form.
+    var errorObserver = new MutationObserver(function (records) {
+      var seen = [];
+      records.forEach(function (r) {
+        var el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        if (!el || el.closest("#gfToasts, #gfFeed, #gfTurn")) return;
+        el = el.closest('[id]');
+        if (!el || seen.indexOf(el.id) >= 0) return;
+        seen.push(el.id);
+        if (!/^(aiMsg|msg_|chatStatus|studyMsg|accountMsg|joinErr|shareNote)/.test(el.id)) return;
+        var text = el.textContent || "";
+        if (el._gfLastMessage === text) return;
+        el._gfLastMessage = text;
+        if (/^(Not saved:|Conversation not saved:|Guidance not removed:|That page could not be read|That file could not be read|The page was read, but|Your account progress could not be saved|Your membership could not be saved|Could not refresh)/.test(text)) {
+          gfToast("Action needs attention", text, "error");
+        }
+      });
+    });
+    errorObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+
+    window.addEventListener("hashchange", function () {
+      var h = location.hash.slice(1);
+      if (GF_TABS.some(function (t) { return t[0] === h; })) gfShow(h, { initial: true });
+    });
+    var initial = location.hash.slice(1);
+    gfShow(GF_TABS.some(function (t) { return t[0] === initial; }) ? initial : "play", { initial: true });
+    gfReady = true;
+    gfUpdate(true);
+  }
+  var gfInitialDone = false;
+  function gfOpenEvent(id) {
+    showDetail(+id);
+    $("detail").scrollIntoView({ block: "center" });
+  }
+  function gfAccountRestored() {
+    if (!gfReady) return;
+    gfAccountSyncing = true;
+    gfIdentity = gfKey();
+    gfFeed = [];
+    $("gfToasts").innerHTML = "";
+    gfRun = null;
+    gfUpdate(true);
+    gfSeen[gfKey()] = Object.assign({}, gfRecord());
+    gfIdentityBeforeJoin = gfKey();
+    gfPendingSave = false;
+    gfAccountSyncing = false;
+  }
+
   me = loadJSON(LS_ME, null);
   chatReady = true;
   setupStudy();
@@ -2890,7 +3848,14 @@
   setupProgressSaving();
   $("runTest").addEventListener("click", runTest);
   renderGame();
-  refreshShared().then(function () { return restoreAccount(); });
+  gfSetup();
+  refreshShared().then(function () { return restoreAccount(); }).finally(function () {
+    gfUpdate(true);
+    gfSeen[gfKey()] = Object.assign({}, gfRecord());
+    gfIdentityBeforeJoin = gfKey();
+    gfInitialDone = true;
+    gfAccountSyncing = false;
+  });
   setInterval(function () { refreshShared(); }, 20000);
 
   window.__game = {
